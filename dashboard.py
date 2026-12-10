@@ -8,7 +8,7 @@ import streamlit as st
 
 from common.db import get_conn
 from servers.customer_server import get_purchase_history
-from ui_common import esc, header, inr, load_bill, nice_date, q, receipt_html, wa_link
+from ui_common import esc, inr, load_bill, nice_date, q, receipt_html, wa_link
 
 WEEKDAY_RE = re.compile(r"buys (.+) most (\w+?)s \(")
 
@@ -80,7 +80,6 @@ def load_frames():
 
 def dashboard_page():
     P = st.session_state.palette
-    header("Store dashboard", "📊")
     today = datetime.now().date()
     yday = today - timedelta(days=1)
     bills, lines = load_frames()

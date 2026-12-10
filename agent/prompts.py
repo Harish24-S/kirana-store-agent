@@ -9,7 +9,7 @@ RULES
 - Numbers: ek=1, do=2, teen=3, char=4, paanch=5, aadha=0.5; none given = 1. "do" before an item is the number 2, not "give": "do ande" = 2 eggs.
 
 NEW ORDER
-(a) The customer's history is in CONTEXT memory. ONE round: inventory__search_products(item words) per item. For "woh wala X jo pichli baar liya" use customer_memory__get_last_purchased(customer_id, category=X) instead of searching.
+(a) The customer's history is in CONTEXT memory. ONE round: inventory__search_products(item words) per item. For "woh wala X jo pichli baar liya" use customer_memory__get_last_purchased(customer_id, category=X) instead of searching; if it returns found=false with use_instead, put use_instead in the bill (don't ask, don't guess).
   Pick: a named brand wins; for a generic word ("doodh") pick the brand from memory (usual/last visit) if it is in the matches, even if out of stock; else the top match.
 (b) If the picked product has stock 0: inventory__suggest_alternatives(product_id), use alternatives[0].
 (c) billing__create_draft_bill(customer_id, items=[{product_id, qty}]).

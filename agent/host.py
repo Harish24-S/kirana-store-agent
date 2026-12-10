@@ -118,6 +118,16 @@ def _retry_after(e: Exception, cap: float = 5.0) -> float:
     return min(wait, cap)
 
 
+def q_top_seller(category: str) -> dict | None:
+    """Best-selling in-stock product of a category (all customers), for a vague reference with no history."""
+    with get_conn() as conn:
+        r = conn.execute("""SELECT pr.id AS product_id, pr.name, pr.price, pr.stock FROM products pr
+                            LEFT JOIN purchases p ON p.product_id = pr.id
+                            WHERE pr.category = ? AND pr.stock > 0 GROUP BY pr.id
+                            ORDER BY COALESCE(SUM(p.qty), 0) DESC, pr.id LIMIT 1""", (category,)).fetchone()
+    return dict(r) if r else None
+
+
 def _first_name(name: str | None) -> str:
     return (name or "").split()[0] if (name or "").strip() else "aap"
 
@@ -302,11 +312,30 @@ class KiranaAgent:
                     pass
         except Exception as e:  # noqa: BLE001
             text = json.dumps({"error": f"{type(e).__name__}: {e}"[:500]}, ensure_ascii=False)
+        if tool == "get_last_purchased":
+            text = self._no_history_pick(text, st)
         trace.append({"server": server, "tool": tool, "args": args, "result_preview": text[:PREVIEW],
                       "ms": round((time.perf_counter() - t0) * 1000), "mode": mode,
                       "model": st["model"] if mode == "agent" else None})
         self._track_bill(tool, text, st)
         return text
+
+    @staticmethod
+    def _no_history_pick(text: str, st: dict) -> str:
+        """No record of "woh wala X jo pichli baar liya" (new customer / walk-in): add the category's top seller
+        to the tool result so the LLM doesn't guess, and remember it for the host-written line."""
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return text
+        if not isinstance(data, dict) or (data.get("found") and not st.get("walk_in")) or not data.get("category"):
+            return text
+        top = q_top_seller(data["category"])
+        if not top:
+            return text
+        st["no_history_pick"] = top
+        out = {"found": False, "category": data["category"], "reason": "no purchase record", "use_instead": top}
+        return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
     @staticmethod
     def _track_bill(tool: str, text: str, st: dict):
@@ -419,16 +448,30 @@ class KiranaAgent:
     def _sub_note(reply: str, st: dict) -> str:
         """If the LLM swapped an out-of-stock product but didn't say so, prepend the note (names from tool results)."""
         bill_ids = {l["product_id"] for l in (st.get("last_bill") or {}).get("lines", [])}
+        # Only an explanation line counts as a mention: the UI hides bill lines (they carry ₹ / "N x").
+        prose = " ".join(l for l in reply.lower().split("\n") if "₹" not in l and not re.match(r"\s*[-*•]?\s*\d+\s*[x×]\s", l))
         notes = []
         for s in st.get("subs", []):
             orig = s["for"]
             used = [a for a in s["alternatives"] if a["product_id"] in bill_ids]
             if orig["product_id"] in bill_ids or not used:
                 continue
-            if orig["name"].split()[0].lower() in reply.lower():  # brand/name already mentioned
+            if orig["name"].split()[0].lower() in prose:  # brand/name already mentioned
                 continue
             notes.append(f"{orig['name']} abhi stock mein nahi hai, uski jagah {used[0]['name']} daal diya hai.")
-        return "\n".join(notes + [reply]) if notes else reply
+        return KiranaAgent._before_ask(reply, notes)
+
+    @staticmethod
+    def _before_ask(reply: str, notes: list[str]) -> str:
+        """Put explanation lines on their own lines just above "Chalega? Confirm karun?" (or at the end)."""
+        if not notes:
+            return reply
+        ask = "Chalega? Confirm karun?"
+        i = reply.rfind(ask)
+        if i < 0:
+            return reply.rstrip() + "\n" + "\n".join(notes)
+        head = reply[:i].rstrip(" ")
+        return head + ("" if not head or head.endswith("\n") else "\n") + "\n".join(notes) + "\n" + reply[i:]
 
     @staticmethod
     def _memory_line(reply: str, st: dict) -> str:
@@ -440,17 +483,16 @@ class KiranaAgent:
                 kept.append(" ".join(parts))
         reply = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
         bill = {l["product_id"]: l["name"] for l in (st.get("last_bill") or {}).get("lines", [])}
-        pick, note = st.get("last_pick"), None
-        if pick and pick["product_id"] in bill:
+        pick, guess, note = st.get("last_pick"), st.get("no_history_pick"), None
+        if pick and pick["product_id"] in bill and not st.get("walk_in"):
             note = f"Aapka pichli baar wala {bill[pick['product_id']]} daal diya."
+        elif guess and guess["product_id"] in bill:
+            note = f"Pichli baar ka record nahi mila, {bill[guess['product_id']]} daal diya — badalna ho toh bolo."
         else:
             usual = next((u for u in st.get("usual", []) if u["product_id"] in bill), None)
             if usual:
                 note = f"Aapka usual {bill[usual['product_id']]} bhi hai."
-        if not note:
-            return reply
-        ask = "Chalega? Confirm karun?"
-        return reply.replace(ask, f"{note} {ask}", 1) if ask in reply else f"{reply}\n{note}"
+        return KiranaAgent._before_ask(reply, [note] if note else [])
 
     @staticmethod
     def _log_missed(customer: dict, st: dict):
@@ -479,6 +521,7 @@ class KiranaAgent:
         history = [{"role": m["role"], "content": m["content"]} for m in messages[-HISTORY:]]
         user = history[-1]["content"] if history and history[-1]["role"] == "user" else ""
         customer = ctx.get("customer") or {}
+        st["walk_in"] = bool(customer.get("walk_in"))
         is_confirm = bool(CONFIRM_RE.search(user)) and not CHANGE_RE.search(user)
 
         async def answer() -> str:

@@ -78,15 +78,14 @@ def apply_theme() -> dict:
     .stApp {{ background: var(--ks-bg); color: var(--ks-text); }}
     #MainMenu, footer, [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"],
     [data-testid="stDecoration"], [data-testid="stStatusWidget"] {{ display: none !important; }}
-    [data-testid="stHeader"] {{ background: var(--ks-bg); border-bottom: 1px solid var(--ks-border); }}
-    [data-testid="stTopNav"] a, [data-testid="stTopNav"] span {{ font-weight: 600; }}
-    .block-container {{ padding-top: 4.2rem; padding-bottom: 2rem; max-width: 1400px; }}
-    section[data-testid="stSidebar"] > div {{ background: var(--ks-surface2); }}
+    [data-testid="stHeader"], [data-testid="stToolbar"], section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+    [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] {{ display: none !important; }}
+    .block-container, [data-testid="stMainBlockContainer"] {{ padding: 16px 24px 16px !important; max-width: 1360px; margin: 0 auto; }}
     .ks-header {{ display: flex; justify-content: space-between; align-items: center; background: var(--ks-surface);
       border: 1px solid var(--ks-border); border-radius: 16px; padding: 14px 22px; box-shadow: var(--ks-shadow); margin-bottom: 16px;
       border-left: 6px solid var(--ks-saffron); }}
-    .ks-brand {{ font-size: 1.45rem; font-weight: 700; color: var(--ks-text); line-height: 1.2; }}
-    .ks-shop {{ font-size: .85rem; color: var(--ks-muted); font-weight: 500; }}
+    .ks-brand {{ font-size: 18px; font-weight: 700; color: var(--ks-text); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .ks-shop {{ font-size: 14px; color: var(--ks-muted); font-weight: 500; }}
     .ks-date {{ text-align: right; font-size: .85rem; color: var(--ks-muted); }}
     .ks-date b {{ display: block; color: var(--ks-green); font-size: 1rem; }}
     .ks-card {{ background: var(--ks-surface); border: 1px solid var(--ks-border); border-radius: 16px; padding: 16px 18px;
@@ -178,7 +177,5 @@ def receipt_html(b: dict) -> str:
             f"<tbody>{rows}</tbody></table><div class='ks-total'><span>Total</span><span>{inr(b['total'])}</span></div></div>")
 
 
-def header(title: str = "Kirana Saathi", icon: str = "🛒"):
-    now = datetime.now()
-    st.markdown(f"""<div class='ks-header'><div><div class='ks-brand'>{icon} {title}</div><div class='ks-shop'>{SHOP}</div></div>
-<div class='ks-date'><b>{now:%A}</b>{now:%d %B %Y}</div></div>""", unsafe_allow_html=True)
+def brand_html() -> str:
+    return f"<div class='ks-brand'>🛒 Kirana Saathi <span class='ks-shop'>· {SHOP}</span></div>"
