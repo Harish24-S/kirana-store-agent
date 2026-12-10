@@ -24,11 +24,13 @@ def show(html_: str):
 
 
 def delta(today: float, yday: float, money: bool = False) -> str:
+    """Today so far vs yesterday up to the same clock time (a full yesterday would always look like a drop)."""
     if not yday:
-        return "<span class='ks-delta flat'>no data yesterday</span>"
+        return "<span class='ks-delta flat'>no sales by now yesterday</span>"
     pct = (today - yday) / yday * 100
     cls, arrow = ("up", "▲") if pct > 0.5 else ("down", "▼") if pct < -0.5 else ("flat", "■")
-    return f"<span class='ks-delta {cls}'>{arrow} {abs(pct):.0f}%</span> <span class='sub'>vs {inr(round(yday)) if money else f'{yday:,.0f}'} yesterday</span>"
+    return (f"<span class='ks-delta {cls}'>{arrow} {abs(pct):.0f}%</span> <span class='sub'>vs "
+            f"{inr(round(yday)) if money else f'{yday:,.0f}'} by this time yesterday</span>")
 
 
 def tile(label: str, value: str, sub: str = "", tone: str = "") -> str:
@@ -59,6 +61,31 @@ def mark_sent(draft_id: int):
     st.toast("Marked as sent")
 
 
+HOW_TO = """
+All numbers come from `data/kirana.db` (no LLM). Only **confirmed** bills count; drafts and cancelled bills never do.
+A bill's time is when it was created (`bills.created_at`, local time).
+
+| Number | Rule | Check it with |
+|---|---|---|
+| Today's sales | Sum of totals of today's confirmed bills | `SELECT SUM(total) FROM bills WHERE status='confirmed' AND date(created_at)=date('now','localtime')` |
+| Bills today | Count of those bills | same query with `COUNT(*)` |
+| Avg bill | Today's sales ÷ bills today | |
+| Items sold | Units on today's purchase lines | `SELECT SUM(qty) FROM purchases WHERE date(purchased_at)=date('now','localtime')` |
+| ▲/▼ % | Today so far vs yesterday **up to the same clock time** | add `AND time(created_at) <= time('now','localtime')` with `'-1 day'` |
+| Out of stock | Products with stock 0 | `SELECT COUNT(*) FROM products WHERE stock=0` |
+| Low stock | Stock above 0 and ≤ reorder level | `SELECT COUNT(*) FROM products WHERE stock>0 AND stock<=reorder_level` |
+| Stock OK | All products − out − low | |
+| Inventory value | Σ price × stock (selling price) | `SELECT SUM(price*stock) FROM products` |
+| Avg / day | Units sold in the last 14 full days (not today) ÷ 14 | `SELECT SUM(qty)/14.0 FROM purchases WHERE product_id=? AND date(purchased_at) BETWEEN date('now','localtime','-14 days') AND date('now','localtime','-1 day')` |
+| Days left | Stock ÷ avg per day | |
+| Top 5 | Units sold in the last 7 days incl. today | `... WHERE date(purchased_at) > date('now','localtime','-7 days') GROUP BY product_id ORDER BY SUM(qty) DESC` |
+| Missed demand value | 1 unit × price per out-of-stock request | `SELECT SUM(p.price) FROM missed_demand m JOIN products p ON p.id=m.product_id` |
+
+Demo data: `scripts/seed.py` plants ~30 days of history plus a few walk-in bills this morning (one per hour after 8 am),
+so "today" already has sales before anyone uses the Counter. Every order confirmed at the Counter adds to these numbers.
+"""
+
+
 # ---------- data ----------
 
 def load_frames():
@@ -80,19 +107,22 @@ def load_frames():
 
 def dashboard_page():
     P = st.session_state.palette
-    today = datetime.now().date()
+    now = datetime.now()
+    today = now.date()
     yday = today - timedelta(days=1)
     bills, lines = load_frames()
 
-    # KPI tiles
-    def day_stats(d):
+    # KPI tiles: confirmed bills by bill time; items from the purchase lines of those bills.
+    def day_stats(d, until=None):
         b = bills[bills["date"] == d] if not bills.empty else bills
         l = lines[lines["date"] == d] if not lines.empty else lines
+        if until is not None:  # same clock time on the comparison day
+            b, l = (b[b["ts"] <= until] if len(b) else b), (l[l["ts"] <= until] if len(l) else l)
         n = len(b)
         sales = float(b["total"].sum()) if n else 0.0
         return sales, n, (sales / n if n else 0.0), float(l["qty"].sum()) if len(l) else 0.0
 
-    t, y = day_stats(today), day_stats(yday)
+    t, y = day_stats(today), day_stats(yday, now - timedelta(days=1))
     show("<div class='ks-grid'>"
          + tile("Today's sales", inr(round(t[0])), delta(t[0], y[0], money=True))
          + tile("Bills today", f"{t[1]:,}", delta(t[1], y[1]))
@@ -113,22 +143,24 @@ def dashboard_page():
          + tile("Inventory value", inr(round(value)), "at selling price")
          + "</div>")
 
+    with st.expander("ℹ️ How these numbers are calculated (and how to check them)"):
+        st.markdown(HOW_TO, unsafe_allow_html=False)
+
     # Running out soon + top products
-    since14 = today - timedelta(days=14)
-    recent = lines[lines["date"] > since14] if not lines.empty else lines
+    # Avg/day = units sold in the last 14 COMPLETE days (today's half day left out) / 14.
+    recent = lines[(lines["date"] >= today - timedelta(days=14)) & (lines["date"] < today)] if not lines.empty else lines
     sold14 = recent.groupby("product_id")["qty"].sum() if len(recent) else pd.Series(dtype=float)
     prods["avg"] = prods["id"].map(sold14).fillna(0) / 14
     prods["days"] = prods.apply(lambda r: 0 if r["stock"] == 0 else (r["stock"] / r["avg"] if r["avg"] else float("inf")), axis=1)
-    soon = prods[(prods["days"] < 7) | (prods["stock"] <= prods["reorder_level"])].sort_values(["days", "stock"]).head(10)
+    # Same rules as the tiles: Out = stock 0, Low = stock <= reorder level; plus "Selling fast" = under 3 days left.
+    soon = prods[(prods["stock"] <= prods["reorder_level"]) | (prods["days"] < 3)].sort_values(["days", "stock"])
 
     def status(r):
         if r["stock"] == 0:
             return "<span class='ks-pill red'>Out</span>"
-        if r["days"] < 2:
-            return "<span class='ks-pill red'>Critical</span>"
-        if r["days"] < 5 or r["stock"] <= r["reorder_level"]:
-            return "<span class='ks-pill amber'>Reorder</span>"
-        return "<span class='ks-pill green'>OK</span>"
+        if r["stock"] <= r["reorder_level"]:
+            return f"<span class='ks-pill amber'>Low · reorder at {r['reorder_level']}</span>"
+        return "<span class='ks-pill amber'>Selling fast</span>"
 
     def days_s(d):
         return "–" if d == float("inf") else f"{d:.1f}"
@@ -144,9 +176,10 @@ def dashboard_page():
     with c1:
         show(card("Running out soon", "<table class='ks-table'><thead><tr><th>Product</th><th class='n'>Stock</th>"
                   "<th class='n'>Avg / day</th><th class='n'>Days left</th><th>Status</th></tr></thead>"
-                  f"<tbody>{rows}</tbody></table><div class='ks-meta'>Avg daily sales over the last 14 days.</div>"))
+                  f"<tbody>{rows}</tbody></table><div class='ks-meta'>Out = stock 0 · Low = stock ≤ reorder level · Selling fast = "
+                  "under 3 days left. Avg / day = units sold in the last 14 full days ÷ 14; days left = stock ÷ avg / day.</div>"))
     with c2:
-        show(card("Top 5 products this week", top_html))
+        show(card("Top 5 products, last 7 days", top_html))
 
     # Charts
     c1, c2 = st.columns(2, gap="large")
