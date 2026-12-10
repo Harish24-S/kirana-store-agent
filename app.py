@@ -145,6 +145,8 @@ def set_qty(pid: int, delta: int = 0, remove: bool = False):
         return
     items = [{"product_id": i["product_id"], "qty": 0 if (remove and i["product_id"] == pid)
               else i["qty"] + (delta if i["product_id"] == pid else 0)} for i in b["items"]]
+    if delta > 0 and pid not in {i["product_id"] for i in b["items"]}:  # quick-add of a new item: append it
+        items.append({"product_id": pid, "qty": delta})
     items = [i for i in items if i["qty"] > 0]
     if not items:
         on_cancel_click()
@@ -173,6 +175,16 @@ def set_qty(pid: int, delta: int = 0, remove: bool = False):
 def snapshot(b: dict | None) -> dict | None:
     """Bill status/total AT THE TIME of a chat message (the chip must not change when the bill does later)."""
     return {"bill_id": b["id"], "status": b["status"], "total": b["total"]} if b else None
+
+
+def on_quick(pid: int, name: str):
+    """Quick-add chip. With a draft open: +1 of that item straight on the bill (no LLM, never replaces the order).
+    No draft yet, or the item is out of stock: send "1 <name>" to the agent (it makes the bill / picks a substitute)."""
+    in_stock = q("SELECT 1 FROM products WHERE id = ? AND stock > 0", (pid,))
+    if ss.pending_bill_id and in_stock and load_bill(ss.pending_bill_id):
+        set_qty(pid, 1)
+    else:
+        submit(f"1 {name}")
 
 
 def turn_bill_id(trace: list) -> int | None:
@@ -280,12 +292,12 @@ def quick_items(customer: dict) -> list[dict]:
     """Usual items (memory) for a known customer, then the top sellers of the last 30 days."""
     out = []
     if not customer.get("walk_in"):
-        out = [{"name": u["name"], "usual": True} for u in get_purchase_history(customer["id"], limit=1).get("usual_items", [])]
-    top = q("""SELECT pr.name FROM purchases p JOIN products pr ON pr.id = p.product_id
+        out = [{"id": u["product_id"], "name": u["name"], "usual": True} for u in get_purchase_history(customer["id"], limit=1).get("usual_items", [])]
+    top = q("""SELECT pr.id, pr.name FROM purchases p JOIN products pr ON pr.id = p.product_id
                WHERE p.purchased_at >= datetime('now', 'localtime', '-30 days') AND pr.stock > 0
                GROUP BY pr.id ORDER BY SUM(p.qty) DESC LIMIT 8""")
     names = {o["name"] for o in out}
-    out += [{"name": r["name"], "usual": False} for r in top if r["name"] not in names][:6]
+    out += [{"id": r["id"], "name": r["name"], "usual": False} for r in top if r["name"] not in names][:6]
     return out
 
 
@@ -632,8 +644,8 @@ def counter_page():
             with st.container(key="quick", horizontal=True, wrap=False, vertical_alignment="center", gap="small"):
                 st.markdown("<span class='ks-quick-label'>Quick add</span>", unsafe_allow_html=True, width="content")
                 for i, it in enumerate(quick_items(customer)):
-                    st.button(f"{'⭐ ' if it['usual'] else ''}{chip_label(it['name'])}", key=f"quick{i}", on_click=submit,
-                              args=(f"1 {it['name']}",), disabled=ss.busy, help=f"Bhejo: 1 {it['name']}")
+                    st.button(f"{'⭐ ' if it['usual'] else ''}{chip_label(it['name'])}", key=f"quick{i}", on_click=on_quick,
+                              args=(it["id"], it["name"]), disabled=ss.busy, help=f"1 {it['name']} add karo")
         hint = ("Pehle customer chuniye…" if customer is None
                 else "Kuch badalna hai? e.g. 'Maggi hata do' ya 'ek aur doodh'" if ss.pending_bill_id
                 else "Order boliye… e.g. 'do Maggi aur ek doodh'")
