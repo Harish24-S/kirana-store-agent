@@ -74,17 +74,28 @@ CREATE TABLE IF NOT EXISTS reorder_drafts (
     id INTEGER PRIMARY KEY,
     supplier_id INTEGER REFERENCES suppliers(id),
     message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'sent')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE TABLE IF NOT EXISTS missed_demand (      -- a customer asked for an out-of-stock product
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers(id),
+    product_id INTEGER REFERENCES products(id),
+    substitute_id INTEGER REFERENCES products(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 """
 
-TABLES = ["reorder_drafts", "purchases", "bills", "customers", "products", "suppliers"]
+TABLES = ["missed_demand", "reorder_drafts", "purchases", "bills", "customers", "products", "suppliers"]
 
 
 def init_schema(conn: sqlite3.Connection | None = None) -> None:
     own = conn is None
     conn = conn or get_conn()
     conn.executescript(SCHEMA)
+    cols = {r["name"] if isinstance(r, dict) else r[1] for r in conn.execute("PRAGMA table_info(reorder_drafts)")}
+    if "status" not in cols:  # DBs made before drafts had a status
+        conn.execute("ALTER TABLE reorder_drafts ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'")
     conn.commit()
     if own:
         conn.close()

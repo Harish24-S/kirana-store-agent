@@ -4,6 +4,7 @@ Usage: uv run python scripts/seed.py          (fails if DB already has data)
        uv run python scripts/reset_demo.py    (drop everything and reseed)
 """
 import json
+import random
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -74,7 +75,17 @@ CUSTOMERS = [
     (1, "Rohan Sharma", "+91 98100 11111", "Regular. Comes every Sunday morning; always buys Maggi."),
     (2, "Priya Iyer", "+91 98200 22222", "Regular. Prefers Nandini milk and Marie Gold biscuits."),
     (3, "Abdul Khan", "+91 98300 33333", "Occasional. Monthly staples (atta, oil, dal)."),
+    (4, "Neha Gupta", "+91 98500 55555", "Regular. Bread, eggs and milk most mornings."),
+    (5, "Vikram Singh", "+91 98600 66666", "Weekly regular. Comes on the same weekday for milk, bread and eggs."),
+    (6, "Anjali Mehta", "+91 98700 77777", "Occasional. Snacks and tea."),
 ]
+
+# Walk-in sales history: how often each product shows up on a bill line (others weight 1).
+WEIGHTS = {"Maggi 2-Minute Noodles 70g": 12, "Mother Dairy Toned Milk 500ml": 9, "Modern White Bread 400g": 8,
+           "Nandini Toned Milk 500ml": 4, "Harvest Gold Brown Bread 400g": 3, "Parle-G Biscuits 80g": 5,
+           "Farm Eggs (6 pcs)": 4, "Lay's Magic Masala 52g": 3, "Kurkure Masala Munch 75g": 3,
+           "Tata Tea Premium 250g": 2, "Sugar Loose 1kg": 2, "Lux Soap 100g": 2, "Britannia Good Day Cashew 75g": 2,
+           "Yippee Magic Masala Noodles 70g": 2, "Amul Taaza Milk 500ml": 0}  # Amul is out of stock: no recent sales
 
 
 def last_sundays(n: int, now: datetime) -> list[datetime]:
@@ -100,7 +111,55 @@ def history(now: datetime) -> list[tuple[int, datetime, list[tuple[str, int]]]]:
         # Abdul: monthly staples.
         (3, now - timedelta(days=20, hours=5), [("Aashirvaad Whole Wheat Atta 5kg", 1), ("Fortune Sunflower Oil 1L", 2), ("Toor Dal 1kg", 1), ("Sugar Loose 1kg", 2)]),
     ]
-    return visits
+    return visits + extra_history(now)
+
+
+def extra_history(now: datetime) -> list[tuple[int | None, datetime, list[tuple[str, int]]]]:
+    """~30 days of store traffic for the dashboard (fixed random seed). customer_id None = walk-in.
+    Rohan, Priya and Abdul get no extra visits, so the planted demo facts and tests stay as they are."""
+    rng = random.Random(42)
+    names = [p[0] for p in PRODUCTS]
+    weights = [WEIGHTS.get(n, 1) for n in names]
+    day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    out = []
+
+    def at(day: datetime, h0: int, h1: int) -> datetime:
+        return day + timedelta(hours=rng.randint(h0, h1 - 1), minutes=rng.randint(0, 59))
+
+    for ago in range(30, 0, -1):
+        day = day0 - timedelta(days=ago)
+        weekend = day.weekday() >= 5
+        for _ in range(rng.randint(9, 13) if weekend else rng.randint(5, 8)):
+            lines = {}
+            for n in rng.choices(names, weights, k=rng.randint(1, 4)):
+                lines[n] = lines.get(n, 0) + (rng.randint(1, 3) if n.startswith("Maggi") else rng.randint(1, 2))
+            out.append((None, at(day, 8, 21), list(lines.items())))
+        if ago % 2 == 0:  # Neha: morning bread/eggs/milk
+            out.append((4, at(day, 7, 10), [("Modern White Bread 400g", 1), ("Mother Dairy Toned Milk 500ml", 2)]
+                        + ([("Farm Eggs (6 pcs)", 1)] if rng.random() < 0.5 else [])))
+        if ago % 7 == 0:  # Vikram: same weekday as today, every week -> shows in "Due today"
+            out.append((5, at(day, 18, 20), [("Mother Dairy Toned Milk 500ml", 2), ("Harvest Gold Brown Bread 400g", 1),
+                                             ("Farm Eggs (6 pcs)", 1)]))
+        if ago in (4, 11, 19, 26):  # Anjali: snacks and tea
+            out.append((6, at(day, 16, 20), [("Lay's Magic Masala 52g", 2), ("Haldiram's Aloo Bhujia 200g", 1),
+                                             ("Tata Tea Premium 250g", 1)]))
+    # This morning's walk-ins so far (only times before now).
+    for i in range(max(0, min(6, now.hour - 8))):
+        when = day0 + timedelta(hours=8 + i, minutes=rng.randint(0, 50))
+        if when < now:
+            n = rng.choices(names, weights, k=rng.randint(1, 3))
+            out.append((None, when, [(x, 1) for x in dict.fromkeys(n)]))
+    return out
+
+
+def missed_demand(now: datetime) -> list[tuple[str, str, datetime]]:
+    """(requested, substitute, when): customers who asked for out-of-stock Amul in the last two weeks."""
+    rng = random.Random(7)
+    out = []
+    for ago in sorted(rng.sample(range(1, 15), 9), reverse=True):
+        sub = "Nandini Toned Milk 500ml" if rng.random() < 0.3 else "Mother Dairy Toned Milk 500ml"
+        out.append(("Amul Taaza Milk 500ml", sub, now - timedelta(days=ago, hours=rng.randint(0, 8))))
+    return out
 
 
 def seed(reset: bool = False) -> None:
@@ -137,6 +196,10 @@ def seed(reset: bool = False) -> None:
             "INSERT INTO purchases (customer_id, bill_id, product_id, qty, price, purchased_at) VALUES (?,?,?,?,?,?)",
             [(cust_id, bill_id, i["product_id"], i["qty"], i["price"], ts) for i in items],
         )
+    conn.executemany(
+        "INSERT INTO missed_demand (customer_id, product_id, substitute_id, created_at) VALUES (NULL, ?, ?, ?)",
+        [(products[a]["id"], products[b]["id"], w.strftime("%Y-%m-%d %H:%M:%S")) for a, b, w in missed_demand(datetime.now())],
+    )
     conn.commit()
     summary(conn)
     conn.close()
@@ -145,7 +208,7 @@ def seed(reset: bool = False) -> None:
 def summary(conn) -> None:
     q = lambda sql: conn.execute(sql).fetchall()  # noqa: E731
     print(f"DB: {db_path()}")
-    for t in ["suppliers", "products", "customers", "bills", "purchases", "reorder_drafts"]:
+    for t in ["suppliers", "products", "customers", "bills", "purchases", "reorder_drafts", "missed_demand"]:
         print(f"  {t:15} {q(f'SELECT COUNT(*) AS n FROM {t}')[0]['n']}")
     print("Categories:", ", ".join(r["category"] for r in q("SELECT DISTINCT category FROM products ORDER BY category")))
     print("Out of stock:", [r["name"] for r in q("SELECT name FROM products WHERE stock = 0")])

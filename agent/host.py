@@ -30,6 +30,7 @@ from mcp.client.stdio import stdio_client
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.prompts import SYSTEM_PROMPT, context_block  # noqa: E402
+from common.db import get_conn  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -451,6 +452,20 @@ class KiranaAgent:
         ask = "Chalega? Confirm karun?"
         return reply.replace(ask, f"{note} {ask}", 1) if ask in reply else f"{reply}\n{note}"
 
+    @staticmethod
+    def _log_missed(customer: dict, st: dict):
+        """One missed_demand row per out-of-stock product that suggest_alternatives was called for this turn."""
+        bill_ids = {l["product_id"] for l in (st.get("last_bill") or {}).get("lines", [])}
+        rows = {}
+        for s in st.get("subs", []):
+            alts = s["alternatives"]
+            sub = next((a for a in alts if a["product_id"] in bill_ids), alts[0])
+            rows[s["for"]["product_id"]] = (customer.get("id"), s["for"]["product_id"], sub["product_id"])
+        if rows:
+            with get_conn() as conn:
+                conn.executemany("INSERT INTO missed_demand (customer_id, product_id, substitute_id) VALUES (?,?,?)",
+                                 list(rows.values()))
+
     async def run_turn(self, messages: list, context: dict):
         if not self.sessions:
             await self.start()
@@ -484,6 +499,11 @@ class KiranaAgent:
                 reply = await self._roman_only(reply, msgs, st)
                 reply = self._memory_line(reply, st)  # first: it may drop an LLM sentence that named a substitute
                 reply = self._sub_note(reply, st)
+                try:
+                    if not ctx.get("pending_bill_id"):  # new orders only, not changes to a draft
+                        self._log_missed(customer, st)
+                except Exception as e:  # noqa: BLE001  analytics must never break a turn
+                    st["errors"].append(f"missed_demand log failed: {e}")
             return reply
 
         try:

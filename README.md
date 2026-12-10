@@ -21,7 +21,7 @@ The LLM never computes prices, totals or stock: servers do, and the LLM only pic
 
 ```mermaid
 flowchart LR
-    UI["Streamlit UI<br/>app.py"] --> H["Agent host<br/>agent/host.py<br/>(MCP client + LLM tool loop)"]
+    UI["Streamlit UI<br/>app.py: Counter + Store dashboard"] --> H["Agent host<br/>agent/host.py<br/>(MCP client + LLM tool loop)"]
     H <-->|"OpenAI-compatible API"| LLM["Groq: qwen3.8-27b → gpt-oss-20b → gpt-oss-120b<br/>fallback: Gemini gemma-4-31b-it"]
     H -->|stdio| INV["inventory"]
     H -->|stdio| BIL["billing"]
