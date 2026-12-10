@@ -1,0 +1,105 @@
+"""Shared SQLite access for all Kirana Saathi MCP servers."""
+import os
+import sqlite3
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+
+def db_path() -> Path:
+    p = Path(os.getenv("DB_PATH", "data/kirana.db"))
+    return p if p.is_absolute() else ROOT / p  # relative paths resolve from project root
+
+
+def _dict_factory(cursor, row):
+    return {col[0]: row[i] for i, col in enumerate(cursor.description)}
+
+
+def get_conn() -> sqlite3.Connection:
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = _dict_factory
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS suppliers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT,
+    categories TEXT              -- comma-separated
+);
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    brand TEXT,
+    category TEXT,
+    unit TEXT,
+    price REAL NOT NULL,
+    stock INTEGER NOT NULL DEFAULT 0,
+    reorder_level INTEGER NOT NULL DEFAULT 5,
+    reorder_qty INTEGER NOT NULL DEFAULT 20,
+    supplier_id INTEGER REFERENCES suppliers(id),
+    aliases TEXT                 -- comma-separated
+);
+CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT,
+    notes TEXT
+);
+CREATE TABLE IF NOT EXISTS bills (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers(id),
+    status TEXT NOT NULL CHECK (status IN ('draft', 'confirmed')),
+    items_json TEXT NOT NULL,
+    total REAL NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE TABLE IF NOT EXISTS purchases (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers(id),
+    bill_id INTEGER REFERENCES bills(id),
+    product_id INTEGER REFERENCES products(id),
+    qty INTEGER NOT NULL,
+    price REAL NOT NULL,
+    purchased_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE TABLE IF NOT EXISTS reorder_drafts (
+    id INTEGER PRIMARY KEY,
+    supplier_id INTEGER REFERENCES suppliers(id),
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+"""
+
+TABLES = ["reorder_drafts", "purchases", "bills", "customers", "products", "suppliers"]
+
+
+def init_schema(conn: sqlite3.Connection | None = None) -> None:
+    own = conn is None
+    conn = conn or get_conn()
+    conn.executescript(SCHEMA)
+    conn.commit()
+    if own:
+        conn.close()
+
+
+def drop_all(conn: sqlite3.Connection) -> None:
+    for t in TABLES:  # children first, for foreign keys
+        conn.execute(f"DROP TABLE IF EXISTS {t}")
+    conn.commit()
+
+
+def walk_in_customer_id() -> int:
+    """Walk-ins share one 'Walk-in' customer row (created on first use) so their bills have a customer_id."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT id FROM customers WHERE name = 'Walk-in' LIMIT 1").fetchone()
+        if row:
+            return row["id"]
+        return conn.execute("INSERT INTO customers (name, notes) VALUES ('Walk-in', 'walk-in counter customer')").lastrowid

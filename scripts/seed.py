@@ -1,0 +1,170 @@
+"""Seed data/kirana.db with demo products, suppliers, customers and purchase history.
+
+Usage: uv run python scripts/seed.py          (fails if DB already has data)
+       uv run python scripts/reset_demo.py    (drop everything and reseed)
+"""
+import json
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common.db import db_path, drop_all, get_conn, init_schema  # noqa: E402
+
+SUPPLIERS = [
+    # id, name, phone, categories
+    (1, "Gupta Distributors", "+91 98110 23456", "noodles,biscuit,snacks,tea,soap"),
+    (2, "Sharma Dairy", "+91 98730 45678", "milk,eggs,bread"),
+    (3, "Jain Traders", "+91 99580 67890", "rice,atta,dal,oil,sugar"),
+]
+
+MILK = "doodh,dudh,milk"
+# name, brand, category, unit, price, stock, reorder_level, reorder_qty, supplier_id, aliases
+PRODUCTS = [
+    # noodles
+    ("Maggi 2-Minute Noodles 70g", "Nestle", "noodles", "packet", 14, 5, 5, 48, 1, "maggi,maggie,noodles"),
+    ("Yippee Magic Masala Noodles 70g", "Sunfeast", "noodles", "packet", 15, 30, 10, 48, 1, "yippee,yipee,noodles"),
+    ("Top Ramen Curry Noodles 70g", "Nissin", "noodles", "packet", 15, 12, 6, 24, 1, "top ramen,ramen,noodles"),
+    # milk
+    ("Amul Taaza Milk 500ml", "Amul", "milk", "pouch", 27, 0, 10, 40, 2, f"amul,taaza,{MILK}"),
+    ("Mother Dairy Toned Milk 500ml", "Mother Dairy", "milk", "pouch", 27, 20, 10, 40, 2, f"mother dairy,{MILK}"),
+    ("Nandini Toned Milk 500ml", "Nandini", "milk", "pouch", 24, 8, 6, 30, 2, f"nandini,{MILK}"),
+    # biscuit
+    ("Parle-G Biscuits 80g", "Parle", "biscuit", "packet", 10, 40, 15, 60, 1, "parle g,parle-g,parleg,biscuit,biskut"),
+    ("Britannia Good Day Cashew 75g", "Britannia", "biscuit", "packet", 30, 18, 8, 36, 1, "good day,goodday,cashew biscuit,biscuit,biskut"),
+    ("Britannia Marie Gold 250g", "Britannia", "biscuit", "packet", 40, 15, 6, 24, 1, "marie,marie gold,meri gold,biscuit,biskut"),
+    ("Britannia Bourbon 150g", "Britannia", "biscuit", "packet", 35, 12, 6, 24, 1, "bourbon,chocolate biscuit,biscuit,biskut"),
+    # rice
+    ("India Gate Basmati Rice 1kg", "India Gate", "rice", "packet", 150, 10, 4, 10, 3, "chawal,chaawal,basmati,rice"),
+    ("Sona Masoori Rice 5kg", "Daawat", "rice", "bag", 350, 6, 3, 8, 3, "chawal,sona masoori,rice"),
+    # atta
+    ("Aashirvaad Whole Wheat Atta 5kg", "Aashirvaad", "atta", "bag", 260, 8, 4, 10, 3, "aata,atta,gehu,aashirvaad"),
+    ("Pillsbury Chakki Fresh Atta 5kg", "Pillsbury", "atta", "bag", 245, 4, 5, 10, 3, "aata,atta,pillsbury"),
+    # dal
+    ("Toor Dal 1kg", "Tata Sampann", "dal", "packet", 160, 12, 5, 20, 3, "toor,arhar,tuvar,dal,daal"),
+    ("Moong Dal 1kg", "Tata Sampann", "dal", "packet", 140, 9, 5, 20, 3, "moong,mung,dal,daal"),
+    ("Chana Dal 1kg", "Tata Sampann", "dal", "packet", 110, 7, 5, 20, 3, "chana,chana dal,dal,daal"),
+    # oil
+    ("Fortune Sunflower Oil 1L", "Fortune", "oil", "pouch", 155, 10, 5, 20, 3, "tel,sunflower,refined,oil"),
+    ("Saffola Gold Oil 1L", "Saffola", "oil", "bottle", 195, 6, 4, 12, 3, "tel,saffola,oil"),
+    ("Dhara Kachi Ghani Mustard Oil 1L", "Dhara", "oil", "bottle", 175, 5, 4, 12, 3, "sarson,sarson ka tel,mustard,tel,oil"),
+    # tea
+    ("Tata Tea Premium 250g", "Tata", "tea", "packet", 140, 10, 5, 20, 1, "chai patti,chai,patti,tea"),
+    ("Red Label Tea 250g", "Brooke Bond", "tea", "packet", 145, 7, 5, 20, 1, "chai patti,red label,chai,tea"),
+    # sugar
+    ("Sugar Loose 1kg", "Local", "sugar", "kg", 45, 25, 10, 50, 3, "cheeni,chini,shakkar,sugar"),
+    ("Madhur Refined Sugar 1kg", "Madhur", "sugar", "packet", 55, 10, 5, 20, 3, "cheeni,shakkar,madhur,sugar"),
+    # soap
+    ("Lux Soap 100g", "Lux", "soap", "bar", 38, 20, 8, 36, 1, "sabun,saabun,lux,soap"),
+    ("Dettol Original Soap 125g", "Dettol", "soap", "bar", 55, 14, 6, 24, 1, "sabun,dettol,soap"),
+    ("Lifebuoy Soap 100g", "Lifebuoy", "soap", "bar", 32, 18, 8, 36, 1, "sabun,lifebuoy,soap"),
+    # snacks
+    ("Lay's Magic Masala 52g", "Lay's", "snacks", "packet", 20, 25, 10, 48, 1, "lays,chips,namkeen,snacks"),
+    ("Kurkure Masala Munch 75g", "Kurkure", "snacks", "packet", 20, 22, 10, 48, 1, "kurkure,namkeen,snacks"),
+    ("Haldiram's Aloo Bhujia 200g", "Haldiram's", "snacks", "packet", 55, 9, 5, 20, 1, "bhujia,namkeen,haldiram,snacks"),
+    # eggs
+    ("Farm Eggs (6 pcs)", "Local", "eggs", "pack", 48, 15, 6, 30, 2, "anda,ande,egg,eggs"),
+    ("Farm Eggs Tray (30 pcs)", "Local", "eggs", "tray", 210, 3, 3, 10, 2, "anda tray,ande,egg tray,eggs"),
+    # bread
+    ("Modern White Bread 400g", "Modern", "bread", "loaf", 40, 6, 4, 20, 2, "bread,double roti,pav"),
+    ("Harvest Gold Brown Bread 400g", "Harvest Gold", "bread", "loaf", 50, 4, 3, 15, 2, "brown bread,atta bread,bread,double roti"),
+]
+
+CUSTOMERS = [
+    (1, "Rohan Sharma", "+91 98100 11111", "Regular. Comes every Sunday morning; always buys Maggi."),
+    (2, "Priya Iyer", "+91 98200 22222", "Regular. Prefers Nandini milk and Marie Gold biscuits."),
+    (3, "Abdul Khan", "+91 98300 33333", "Occasional. Monthly staples (atta, oil, dal)."),
+]
+
+
+def last_sundays(n: int, now: datetime) -> list[datetime]:
+    """The n most recent Sundays strictly before today, oldest first, at 10:30."""
+    days_back = (now.weekday() + 1) % 7 or 7  # Sunday = weekday 6
+    last = (now - timedelta(days=days_back)).replace(hour=10, minute=30, second=0, microsecond=0)
+    return [last - timedelta(weeks=i) for i in reversed(range(n))]
+
+
+def history(now: datetime) -> list[tuple[int, datetime, list[tuple[str, int]]]]:
+    """(customer_id, when, [(product name, qty)]) past visits."""
+    s = last_sundays(4, now)
+    visits = [
+        # Rohan: Maggi x2 every Sunday; Parle-G earlier, Good Day Cashew most recently.
+        (1, s[0], [("Maggi 2-Minute Noodles 70g", 2), ("Parle-G Biscuits 80g", 2), ("Amul Taaza Milk 500ml", 2)]),
+        (1, s[1], [("Maggi 2-Minute Noodles 70g", 2), ("Parle-G Biscuits 80g", 1), ("Farm Eggs (6 pcs)", 1)]),
+        (1, s[2], [("Maggi 2-Minute Noodles 70g", 2), ("Parle-G Biscuits 80g", 2), ("Amul Taaza Milk 500ml", 2)]),
+        (1, s[3], [("Maggi 2-Minute Noodles 70g", 2), ("Britannia Good Day Cashew 75g", 1), ("Amul Taaza Milk 500ml", 2)]),
+        # Priya: Nandini milk + Marie Gold.
+        (2, now - timedelta(days=12, hours=3), [("Nandini Toned Milk 500ml", 2), ("Britannia Marie Gold 250g", 1)]),
+        (2, now - timedelta(days=8, hours=2), [("Nandini Toned Milk 500ml", 2), ("Red Label Tea 250g", 1)]),
+        (2, now - timedelta(days=3, hours=4), [("Nandini Toned Milk 500ml", 2), ("Britannia Marie Gold 250g", 1), ("Modern White Bread 400g", 1)]),
+        # Abdul: monthly staples.
+        (3, now - timedelta(days=20, hours=5), [("Aashirvaad Whole Wheat Atta 5kg", 1), ("Fortune Sunflower Oil 1L", 2), ("Toor Dal 1kg", 1), ("Sugar Loose 1kg", 2)]),
+    ]
+    return visits
+
+
+def seed(reset: bool = False) -> None:
+    conn = get_conn()
+    if reset:
+        drop_all(conn)
+    init_schema(conn)
+    if conn.execute("SELECT COUNT(*) AS n FROM products").fetchone()["n"]:
+        conn.close()
+        sys.exit(f"{db_path()} already has data. Use scripts/reset_demo.py to drop & reseed.")
+
+    conn.executemany("INSERT INTO suppliers VALUES (?,?,?,?)", SUPPLIERS)
+    conn.executemany(
+        "INSERT INTO products (name, brand, category, unit, price, stock, reorder_level, reorder_qty, supplier_id, aliases)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        PRODUCTS,
+    )
+    conn.executemany("INSERT INTO customers VALUES (?,?,?,?)", CUSTOMERS)
+
+    products = {r["name"]: r for r in conn.execute("SELECT id, name, price FROM products")}
+    for cust_id, when, lines in history(datetime.now()):
+        ts = when.strftime("%Y-%m-%d %H:%M:%S")
+        items = [
+            {"product_id": products[n]["id"], "name": n, "qty": q, "price": products[n]["price"],
+             "amount": products[n]["price"] * q}
+            for n, q in lines
+        ]
+        total = sum(i["amount"] for i in items)
+        bill_id = conn.execute(
+            "INSERT INTO bills (customer_id, status, items_json, total, created_at) VALUES (?, 'confirmed', ?, ?, ?)",
+            (cust_id, json.dumps(items), total, ts),
+        ).lastrowid
+        conn.executemany(
+            "INSERT INTO purchases (customer_id, bill_id, product_id, qty, price, purchased_at) VALUES (?,?,?,?,?,?)",
+            [(cust_id, bill_id, i["product_id"], i["qty"], i["price"], ts) for i in items],
+        )
+    conn.commit()
+    summary(conn)
+    conn.close()
+
+
+def summary(conn) -> None:
+    q = lambda sql: conn.execute(sql).fetchall()  # noqa: E731
+    print(f"DB: {db_path()}")
+    for t in ["suppliers", "products", "customers", "bills", "purchases", "reorder_drafts"]:
+        print(f"  {t:15} {q(f'SELECT COUNT(*) AS n FROM {t}')[0]['n']}")
+    print("Categories:", ", ".join(r["category"] for r in q("SELECT DISTINCT category FROM products ORDER BY category")))
+    print("Out of stock:", [r["name"] for r in q("SELECT name FROM products WHERE stock = 0")])
+    print("Low stock (stock <= reorder_level):")
+    for r in q("SELECT name, stock, reorder_level FROM products WHERE stock <= reorder_level ORDER BY stock"):
+        print(f"  {r['name']:35} stock={r['stock']} level={r['reorder_level']}")
+    print("Milk:", [(r["name"], r["stock"]) for r in q("SELECT name, stock FROM products WHERE category='milk'")])
+    print("Rohan Sharma's history:")
+    for r in q(
+        "SELECT pu.purchased_at, p.name, pu.qty FROM purchases pu JOIN products p ON p.id = pu.product_id"
+        " WHERE pu.customer_id = 1 ORDER BY pu.purchased_at, p.name"
+    ):
+        print(f"  {r['purchased_at']}  {r['name']} x{r['qty']}")
+    latest_biscuit = q(
+        "SELECT p.name FROM purchases pu JOIN products p ON p.id = pu.product_id"
+        " WHERE pu.customer_id = 1 AND p.category = 'biscuit' ORDER BY pu.purchased_at DESC LIMIT 1"
+    )[0]["name"]
+    print("Rohan's most recent biscuit:", latest_biscuit)
+
+
+if __name__ == "__main__":
+    seed()
