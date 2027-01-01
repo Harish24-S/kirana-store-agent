@@ -12,7 +12,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
 - `agent/`, Streamlit: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `app.py`, `dashboard.py`, `ui_common.py`: Streamlit UI
-- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs) and i (spelling by sound) came from live calls
+- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation
 - Planned, not built: `server/main.py`, `web/`
 
@@ -77,6 +77,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: second live call (talking over her): nothing was billed, because of Gurmukhi letters, "Team Maggie." and chatter read as an item. Fixed the letters and the chatter, and eggs are now counted in pieces. Tested with the rules parser and fake models only.
 - 2027-01-02: two more live calls: chatter and Gurmukhi letters worked, but महगी and मॅगी were refused. Added matching by sound.
 - 2027-01-02: owner's hearing patch applied: sound matching in any Indian script, and `STT_MODEL`. The owner runs `audira`.
-- Not tried live yet: `audira`, matching by sound, eggs, English, idle, PARSER_MODE=auto.
+- 2027-01-02: fifth live call (`audira`, PARSER_MODE=rules): `audira`, chatter and eggs in pieces all worked, with matching by sound switched on, and the order was confirmed. Every word came in its normal spelling, so the sound fallback itself was not needed; only tests have used it. "हाँ कर दो" was heard as "हाँ कर दो दो" and made the milk 2; it now confirms (`quick_parse`).
+- Not tried live yet: English, silence (idle), PARSER_MODE=auto.
 - FastAPI, uvicorn and httpx are installed but not used yet.
 - Next: the API and web page (none started), then real answers for the store topics (now "coming soon").

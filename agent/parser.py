@@ -290,6 +290,8 @@ def detect_lang(text: str) -> str:
 def quick_parse(text: str) -> Turn | None:
     """Confirm, cancel, a bare "nahi", a greeting or only filler. None = the sentence says more than that."""
     tokens = _tokens(text)
+    while len(tokens) > 2 and tokens[-1] == tokens[-2] and tokens[-1] in ("do", "दो") and tokens[-3] in ("kar", "कर"):
+        tokens.pop()  # "haan kar do do": the recogniser doubled the last word. "Make it two" is "do kar do"
     lang = detect_lang(text)
     if _only(tokens, CANCEL, CANCEL_FILLER):  # first: "haan cancel kar do" has confirm words too
         return Turn(intent="cancel", lang=lang)
