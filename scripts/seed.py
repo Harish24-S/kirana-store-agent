@@ -73,7 +73,7 @@ PRODUCTS = [
 
 # Hindi for every product: (Devanagari aliases, how the agent says it). Keys = names in PRODUCTS.
 HINDI = {
-    "Maggi 2-Minute Noodles 70g": ("मैगी,मेगी,मैग्गी,मैगी मसाला,मसाला मैगी,नूडल्स,नूडल", "मैगी"),
+    "Maggi 2-Minute Noodles 70g": ("मैगी,मेगी,मग्गी,मैग्गी,मैगी मसाला,मसाला मैगी,नूडल्स,नूडल", "मैगी"),
     "Yippee Magic Masala Noodles 70g": ("यिप्पी,यिपी,नूडल्स,नूडल", "यिप्पी नूडल्स"),
     "Top Ramen Curry Noodles 70g": ("टॉप रेमन,टॉप रामेन,रेमन,नूडल्स,नूडल", "टॉप रेमन"),
     "Amul Taaza Milk 500ml": ("अमूल,अमुल,अमूल दूध,अमूल ताज़ा,दूध,मिल्क", "अमूल दूध"),

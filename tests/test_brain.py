@@ -105,6 +105,17 @@ def test_greeting(init, voice, screen, lang):
     call(story, init)
 
 
+@pytest.mark.parametrize("init,lang", [(None, "hi"), ({"customer_id": 2, "lang": "en"}, "en")])
+def test_stt_model_audira_hears_only_the_language_of_the_call(monkeypatch, init, lang):
+    monkeypatch.setenv("STT_MODEL", "audira")
+
+    async def story(c, greeting):
+        (first,) = c.d.requests
+        assert (first.config.stt.model, list(first.config.stt.languages)) == ("audira", [lang])
+
+    call(story, init)
+
+
 def test_voice_id_from_env_and_a_wrong_one(monkeypatch):
     monkeypatch.setenv("VOICE_ID", "aurivox-1/other")
 

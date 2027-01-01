@@ -5,17 +5,23 @@ import unicodedata
 from rapidfuzz import fuzz
 
 NUKTA = "\u093c"
-DROP = str.maketrans({NUKTA: None, "\u200c": None, "\u200d": None, "\u0901": "\u0902", "\u0945": "\u0947"})  # chandrabindu -> anusvara, मॅ -> मे
-# The speech recogniser sometimes writes Hindi in Gurmukhi letters ("ਦੋ ਮੈਗੀ"). Both blocks have the same layout.
-GURMUKHI = {c: c - 0x100 for c in range(0x0A01, 0x0A70)} | {0x0A3C: None, 0x0A70: 0x0902, 0x0A71: None}
+DROP = str.maketrans({NUKTA: None, "\u200c": None, "\u200d": None, "\u0901": "\u0902"})  # chandrabindu -> anusvara
+# The speech recogniser sometimes writes Hindi with the letters of another Indian language ("ਦੋ ਮੈਗੀ", "దో మ్యాగీ").
+# Unicode gives these blocks the same layout, so a fixed offset turns them into Devanagari.
+OTHER_SCRIPTS = {base + i: 0x0900 + i for base in (0x0980, 0x0A00, 0x0A80, 0x0B00, 0x0B80, 0x0C00, 0x0C80, 0x0D00)
+                 for i in range(1, 0x70)} | {0x0A3C: None, 0x0A70: 0x0902, 0x0A71: None}
+# Marathi and short-vowel signs for sounds that Hindi writes differently: मॅगी -> मैगी
+MARATHI = str.maketrans({"ॅ": "ै", "ऍ": "ऐ", "ॲ": "ऐ", "ॆ": "े", "ऎ": "ए", "ॊ": "ो", "ऒ": "ओ", "ळ": "ल", "ऱ": "र", "ऩ": "न"})
 HALF_NASAL = re.compile("[ङञणन]\u094d(?=[क-ध])|म\u094d(?=[प-भ])")  # अण्डे / अन्डे -> अंडे
 
 
 def norm(s: str | None) -> str:
     """Lowercase words separated by single spaces. Spelling variants of the same Hindi word come out equal
-    (nukta, chandrabindu/anusvara, half nasals, Gurmukhi letters). rapidfuzz's default_process would delete Hindi vowel signs."""
-    s = unicodedata.normalize("NFD", (s or "").lower()).translate(GURMUKHI).translate(DROP)
-    s = unicodedata.normalize("NFC", HALF_NASAL.sub("\u0902", s))
+    (nukta, chandrabindu/anusvara, half nasals, Marathi signs, letters of other Indian scripts).
+    rapidfuzz's default_process would delete Hindi vowel signs."""
+    s = unicodedata.normalize("NFC", (s or "").lower()).translate(OTHER_SCRIPTS)  # first: some scripts split their vowel signs
+    s = unicodedata.normalize("NFD", s).translate(DROP)
+    s = unicodedata.normalize("NFC", HALF_NASAL.sub("\u0902", s)).translate(MARATHI)
     return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in s).split())
 
 
@@ -36,3 +42,21 @@ def sound(word: str) -> str:
     for pattern, to in SOUNDS:
         word = pattern.sub(to, word)
     return word
+
+
+SOUNDS_HI = {c: k for k, cs in {
+    "k": "कख", "g": "गघ", "n": "ङञणनं", "c": "चछ", "j": "जझय", "t": "टठतथ", "d": "डढदध", "p": "पफ", "b": "बभव", "m": "म",
+    "r": "र", "l": "ल", "s": "शषस", "h": "ह", "a": "आा", "i": "इईिी", "u": "उऊुू", "e": "एऐेै", "o": "ओऔऑोौॉ"}.items() for c in cs}
+
+
+def sound_hi(s: str) -> str:
+    """The same for Devanagari text: long and short vowels, aspirated, retroflex and doubled consonants are equal and word
+    breaks are gone. मैगी, मेग्गि and మ్యాగీ are all "megi". Only for words that no spelling matches."""
+    return re.sub(r"(.)\1+", r"\1", "".join(SOUNDS_HI.get(c, "") for c in norm(s).replace("\u094d\u092f\u093e", "\u0948")))  # म्यागी -> मैगी
+
+
+def sounds_like(a: str, b: str) -> bool:
+    """Same sound, or one small slip in a long word. Two or fewer sounds (चाय, तेल) say too little, so those never match."""
+    if min(len(a), len(b)) < 3:
+        return False
+    return a == b or (min(len(a), len(b)) >= 5 and fuzz.ratio(a, b) >= 88)

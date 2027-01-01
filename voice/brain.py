@@ -31,6 +31,7 @@ from agent.parser import ParseResult  # noqa: E402
 from agent.phrases import LATE, Name, Rs, Say, compose  # noqa: E402
 
 DEFAULT_VOICE = "aurivox-1/ananya"
+DEFAULT_HEARING = "audira-multi"  # Hindi and English in one call; "audira" hears only the language the call is in
 DEFAULT_CUSTOMER = 1  # Rohan Sharma, for a Playground call, which sends no init
 MAX_CALL_SECONDS = 6 * 60  # a public link must not use up the credits
 IDLE_MS = 20_000
@@ -132,6 +133,7 @@ class KiranaBrain(Brain):
         self.counter = CounterSession({"id": None, "name": "Walk-in", "walk_in": True})  # until on_session_start
         self.started = time.monotonic()
         self.voice = os.getenv("VOICE_ID") or DEFAULT_VOICE
+        self.hearing = os.getenv("STT_MODEL") or DEFAULT_HEARING
         self.voice_language: str | None = None  # what the voice is set to now
         self.attached = False
         self.spoken_turns: dict[int, dict] = {}  # speech_id -> the engine's turn, until we know if it was heard
@@ -180,7 +182,7 @@ class KiranaBrain(Brain):
         for voice in dict.fromkeys((self.voice, DEFAULT_VOICE)):  # a wrong VOICE_ID must not make the shop mute
             try:
                 await session.configure(Config(
-                    stt=SttConfig(model="audira-multi", languages=["hi", "en"]),
+                    stt=SttConfig(model=self.hearing, languages=[language] if self.hearing == "audira" else ["hi", "en"]),
                     tts=TtsConfig(voice=voice, language=language),
                     idle=IdleConfig(timeout_ms=IDLE_MS) if first else None,
                     late=LateConfig(after_ms=LATE_MS, text=LATE[language])))

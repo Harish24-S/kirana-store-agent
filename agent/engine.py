@@ -539,6 +539,9 @@ class StoreEngine:
             if history else asyncio.sleep(0, {}),
         )
         matches = search["matches"]
+        original = spoken_word(item.say, s.last_turn["text"]) if s.last_turn else item.say
+        if not matches and original != item.say:  # the parser's spelling is unknown: search what was really heard
+            matches = (await self._need("inventory", "search_products", {"query": original, "limit": 10}))["matches"]
         best = [m for m in matches if m["score"] == matches[0]["score"]] if matches else []  # a tie = a generic word
 
         if item.action != "add" or (on_bill and not item.ref):  # first look at what is already on the bill

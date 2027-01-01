@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+from functools import lru_cache
 import sys
 import time
 import unicodedata
@@ -35,7 +36,7 @@ from pydantic import BaseModel, Field, field_validator
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import llm_budget  # noqa: E402
 from common import db  # noqa: E402,F401  (loads .env)
-from common.text import norm  # noqa: E402
+from common.text import norm, sound_hi, sounds_like  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_TIMEOUT = 4.0  # seconds for one model
@@ -94,8 +95,8 @@ def _phrases(s: str) -> list[list[str]]:
 
 NUMBERS = {norm(w): n for n, words in {
     0.25: "paav pav pao पाव", 0.5: "aadha adha aadhi adhi half आधा आधी", 0.75: "pauna पौना", 1: "ek one a an एक वन",
-    1.25: "sava sawa सवा", 1.5: "dedh डेढ़", 2: "do two दो टू", 2.5: "dhai dhaai adhai ढाई", 3: "teen three तीन थ्री team टीम",
-    4: "char chaar four चार", 5: "paanch panch five पाँच", 6: "chhe che chhah chah cheh six छह छः छे", 7: "saat seven सात",
+    1.25: "sava sawa सवा", 1.5: "dedh डेढ़", 2: "do two दो टू दोन", 2.5: "dhai dhaai adhai ढाई", 3: "teen three तीन तिन थ्री team टीम",
+    4: "char chaar four चार", 5: "paanch panch five पाँच पाच", 6: "chhe che chhah chah cheh six छह छः छे", 7: "saat seven सात",
     8: "aath ath eight आठ", 9: "nau nine नौ", 10: "das dus ten दस", 11: "gyarah gyara eleven ग्यारह",
     12: "barah bara twelve बारह", 15: "pandrah fifteen पंद्रह", 20: "bees twenty बीस", 25: "pachees pachchees पच्चीस",
     30: "tees thirty तीस", 50: "pachas pachaas fifty पचास", 100: "sau hundred सौ",
@@ -172,7 +173,7 @@ HINGLISH = (_words("bhaiya bhai didi behenji bahenji behanji ji haan nahi aur ha
 
 # Devanagari item words -> how `say` spells them. Other words are transliterated letter by letter.
 ROMAN = {norm(k): v for k, v in {
-    "मैगी": "maggi", "मेगी": "maggi", "मैग्गी": "maggi", "नूडल्स": "noodles", "नूडल": "noodles", "यिप्पी": "yippee", "दूध": "doodh",
+    "मैगी": "maggi", "मेगी": "maggi", "मग्गी": "maggi", "मैग्गी": "maggi", "नूडल्स": "noodles", "नूडल": "noodles", "यिप्पी": "yippee", "दूध": "doodh",
     "मिल्क": "milk", "अमूल": "amul", "अमुल": "amul", "मदर": "mother", "डेयरी": "dairy", "डेरी": "dairy", "नंदिनी": "nandini",
     "बिस्किट": "biscuit", "बिस्कुट": "biscuit", "पारले": "parle", "पार्ले": "parle", "गुड": "good", "डे": "day", "मैरी": "marie", "गोल्ड": "gold",
     "बॉर्बन": "bourbon", "चावल": "chawal", "बासमती": "basmati", "आटा": "atta", "आशीर्वाद": "aashirvaad", "दाल": "dal", "अरहर": "arhar",
@@ -189,9 +190,26 @@ LETTERS = dict(zip("अआइईउऊऋएऐओऔऑकखगघङचछज
                    "aa i ee u oo ri e ai o au o".split()))
 
 
+ROMAN_SOUNDS = {}  # sound of a known word -> how `say` spells it
+for _w, _say in ROMAN.items():
+    ROMAN_SOUNDS.setdefault(sound_hi(_w), _say)
+# Words of the sentence, not items: "डाल दो" (put it in) sounds like "दाल"
+_SENTENCE = {w for ps in (GIVE, REMOVE, SET, CONFIRM, CANCEL, NEGATION, GREETING, LAST_TIME, USUAL) for p in ps for w in p} | NOISE | QUESTION | set(NUMBERS) | set(UNITS) | MISHEARD
+
+
+@lru_cache(4096)
+def _known(word: str) -> str | None:
+    """The `say` of a known item word, also if the recogniser spelled it its own way (मॅगी, मेग्गि, మ్యాగీ)."""
+    if word in ROMAN or word in _SENTENCE:
+        return ROMAN.get(word)
+    heard = sound_hi(word)
+    return ROMAN_SOUNDS.get(heard) if len(heard) >= 3 and heard in ROMAN_SOUNDS else \
+        next((say for known, say in ROMAN_SOUNDS.items() if sounds_like(heard, known)), None)
+
+
 def romanise(text: str) -> str:
-    """Lowercase Roman version of item words: known words from ROMAN, the rest letter by letter."""
-    return " ".join(w if not DEVANAGARI.search(w) else ROMAN.get(w) or _letters(w) for w in norm(text).split())
+    """Lowercase Roman version of item words: known words from ROMAN (by spelling, then by sound), the rest letter by letter."""
+    return " ".join(w if not DEVANAGARI.search(w) else _known(w) or _letters(w) for w in norm(text).split())
 
 
 def _letters(word: str) -> str:

@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common.db import get_conn, init_schema, run_effect  # noqa: E402
-from common.text import closeness, norm, sound  # noqa: E402
+from common.text import closeness, norm, sound, sound_hi, sounds_like  # noqa: E402
 
 mcp = FastMCP("inventory")
 
@@ -84,6 +84,8 @@ def search_products(query: str, limit: int = 3) -> dict:
 
     if not scored:
         scored = [(s, p) for p in products if (s := _sound_score(q, _fields(p))) >= MIN_SCORE]
+    if not scored and (heard := sound_hi(q)):  # Hindi script with an unusual spelling: compare how it sounds
+        scored = [(90.0, p) for p in products if any(sounds_like(heard, sound_hi(a)) for a in (p["aliases_hi"] or "").split(","))]
 
     # Best score first; among ties, prefer items that are in stock.
     scored.sort(key=lambda sp: (sp[0], sp[1]["stock"] > 0, sp[1]["stock"]), reverse=True)

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.engine import StoreEngine  # noqa: E402
 from common import db  # noqa: E402,F401  (loads .env)
 from scripts.budget import print_budget  # noqa: E402
-from voice.brain import brain_factory  # noqa: E402
+from voice.brain import DEFAULT_HEARING, brain_factory  # noqa: E402
 
 NEEDED = ("VOQALIZE_AGENT_ID", "VOQALIZE_AGENT_SECRET", "VOQALIZE_CORTEX_URL")
 
@@ -40,6 +40,7 @@ if __name__ == "__main__":
     configure_logging()
     logging.basicConfig(level=logging.WARNING)
     print(f"PARSER_MODE={os.getenv('PARSER_MODE') or 'auto'}")
+    print(f"STT_MODEL={os.getenv('STT_MODEL') or DEFAULT_HEARING}")
     print_budget()
     try:
         asyncio.run(main())

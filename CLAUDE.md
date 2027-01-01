@@ -60,7 +60,8 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Reply language comes from the parser, never from `msg.language`. Voice switches after 2 turns in a row (`switch_after`), typing after 1.
 - The voice (Ananya, env `VOICE_ID`) is a woman: feminine forms in `phrases.py` (a test checks). didi and behenji are filler words like bhaiya.
 - After 6 minutes the next sentence is still carried out (it may be the "haan"), then a goodbye ends the call. Idle level 2 ends it too.
-- Script the recogniser sends (`audira-multi`, four short live calls): mostly Devanagari, but brand names are spelled differently each time: मैगी, ਮੈਗੀ (Gurmukhi, read by `norm`), महगी, मॅगी, "Team Maggie." (team = teen). `search_products` falls back to matching by sound (`common/text.py` `sound`) when no spelling matches. Voqalize has no word list or hint setting. In Devanagari: no commas, number words instead of digits, and English loanwords in Devanagari too ("दीदी दो मैगी एक दूध और वो वाला बिस्किट जो पिछली बार लिया था", "हाँ कर दो"). So live parsing must not rely on commas or digits. English sentences are not tried live yet. The call record does not show the language tag.
+- Script the recogniser sends (`audira-multi`, four short live calls): mostly Devanagari, but brand names are spelled differently each time: मैगी, ਮੈਗੀ (Gurmukhi, read by `norm`), महगी, मॅगी, "Team Maggie." (team = teen). `norm` reads other Indian scripts and Marathi signs as Hindi; when no spelling matches, the parser (`_known`) and `search_products` match by sound (`common/text.py`: `sound` for Roman, `sound_hi` for Devanagari), and the engine searches again with the exact words heard. Voqalize has no word list or hint setting. In Devanagari: no commas, number words instead of digits, and English loanwords in Devanagari too ("दीदी दो मैगी एक दूध और वो वाला बिस्किट जो पिछली बार लिया था", "हाँ कर दो"). So live parsing must not rely on commas or digits. English sentences are not tried live yet. The call record does not show the language tag.
+- Env `STT_MODEL`: `audira-multi` (default, Hindi and English) or `audira` (only the language the call is in). The call starts in Hindi unless `session.init` says `lang: en`, so with `audira` an English sentence is heard by a Hindi recogniser.
 - Brain tests use Voqalize's text driver: `uv run pytest -q tests/test_brain.py` (no network, no LLM).
 
 ## Working rules
@@ -75,6 +76,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: voice brain built and tested with the text driver. First live call (PARSER_MODE=rules): demo order and confirm right, no errors. From end of speech to first audio 1.27 s and 1.10 s, of which about 0.94 s and 0.74 s is Voqalize deciding the customer has finished, and 0.16 s and 0.22 s is us including the network.
 - 2027-01-02: second live call (talking over her): nothing was billed, because of Gurmukhi letters, "Team Maggie." and chatter read as an item. Fixed the letters and the chatter, and eggs are now counted in pieces. Tested with the rules parser and fake models only.
 - 2027-01-02: two more live calls: chatter and Gurmukhi letters worked, but महगी and मॅगी were refused. Added matching by sound.
-- Not tried live yet: matching by sound, eggs, English, idle, PARSER_MODE=auto.
+- 2027-01-02: owner's hearing patch applied: sound matching in any Indian script, and `STT_MODEL`. The owner runs `audira`.
+- Not tried live yet: `audira`, matching by sound, eggs, English, idle, PARSER_MODE=auto.
 - FastAPI, uvicorn and httpx are installed but not used yet.
 - Next: the API and web page (none started), then real answers for the store topics (now "coming soon").
