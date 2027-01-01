@@ -534,6 +534,11 @@ class StoreEngine:
                 continue
             emit(Show("item_focus", {"product_id": f["product_id"], "state": "found"}))
             price = Rs(round(f["price"]))
+            if s.bill and any(line["product_id"] == f["product_id"] for line in s.bill["lines"]):
+                # already on the bill: say the price, offer nothing, so the next "haan" confirms and doesn't add one more
+                notes += [("no_stock", {"a": P(old)})] if old else []
+                notes.append(("have", {"a": product, "price": price}))
+                continue
             if len(items) == 1:
                 ending = ("offer_instead", {"a": P(old), "b": product, "price": price}) if old else ("offer", {"a": product, "price": price})
             else:

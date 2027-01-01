@@ -152,8 +152,20 @@ def test_then_haan_confirms_as_always():
     assert bill is None and order["bill"]["total"] == 68 and stock(BREAD) == 5
 
 
-def test_yes_to_a_product_already_on_the_bill():
-    assert after_offer("maggi hai kya", "do de do", first="do maggi dena")[0] == {MAGGI: 4}
+def test_a_product_already_on_the_bill_is_not_offered():
+    t = asked("maggi kitne ki hai", first="do maggi dena")
+    assert t.say.screen == "Maggi Noodles hai, ₹14. Kul ₹28, pakka kar doon?"
+    bill, _, order = after_offer("maggi kitne ki hai", "haan kar do", first="do maggi dena")
+    assert bill is None and order["bill"]["total"] == 28 and [(l["name"], l["qty"]) for l in order["bill"]["lines"]] == [(MAGGI, 2)]
+
+
+def test_only_the_product_that_is_not_on_the_bill_is_offered():
+    bill, _, order = after_offer("bread aur cheeni hai kya", "haan", first="ek bread")
+    assert bill == {BREAD: 1, "Sugar Loose 1kg": 1} and order is None
+
+
+def test_a_product_that_is_not_on_the_bill_is_still_offered():
+    assert after_offer("parle g hai kya", "do de do", first="ek cheeni")[0] == {"Sugar Loose 1kg": 1, "Parle-G Biscuits 80g": 2}
 
 
 def test_yes_to_the_one_that_replaces_amul():
