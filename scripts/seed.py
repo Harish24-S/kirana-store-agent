@@ -23,7 +23,7 @@ MILK = "doodh,dudh,milk"
 # name, brand, category, unit, price, stock, reorder_level, reorder_qty, supplier_id, aliases
 PRODUCTS = [
     # noodles
-    ("Maggi 2-Minute Noodles 70g", "Nestle", "noodles", "packet", 14, 5, 5, 48, 1, "maggi,maggie,meggi,megi,magi,maggy,noodles"),
+    ("Maggi 2-Minute Noodles 70g", "Nestle", "noodles", "packet", 14, 5, 5, 48, 1, "maggi,maggie,meggi,megi,magi,maggy,maggi masala,masala maggi,noodles"),
     ("Yippee Magic Masala Noodles 70g", "Sunfeast", "noodles", "packet", 15, 30, 10, 48, 1, "yippee,yipee,noodles"),
     ("Top Ramen Curry Noodles 70g", "Nissin", "noodles", "packet", 15, 12, 6, 24, 1, "top ramen,ramen,noodles"),
     # milk
@@ -73,7 +73,7 @@ PRODUCTS = [
 
 # Hindi for every product: (Devanagari aliases, how the agent says it). Keys = names in PRODUCTS.
 HINDI = {
-    "Maggi 2-Minute Noodles 70g": ("मैगी,मेगी,मैग्गी,नूडल्स,नूडल", "मैगी"),
+    "Maggi 2-Minute Noodles 70g": ("मैगी,मेगी,मैग्गी,मैगी मसाला,मसाला मैगी,नूडल्स,नूडल", "मैगी"),
     "Yippee Magic Masala Noodles 70g": ("यिप्पी,यिपी,नूडल्स,नूडल", "यिप्पी नूडल्स"),
     "Top Ramen Curry Noodles 70g": ("टॉप रेमन,टॉप रामेन,रेमन,नूडल्स,नूडल", "टॉप रेमन"),
     "Amul Taaza Milk 500ml": ("अमूल,अमुल,अमूल दूध,अमूल ताज़ा,दूध,मिल्क", "अमूल दूध"),

@@ -122,6 +122,30 @@ def suggest_alternatives(product_id: int, limit: int = 2) -> dict:
 
 
 @mcp.tool()
+def get_top_seller(category: str) -> dict:
+    """Best-selling in-stock product of a category over all customers: the safe pick when a customer says
+    "the one from last time" and there is no record. Returns {"found": true, product_id, name, price, stock, ...}
+    or {"found": false}.
+    """
+    with get_conn() as conn:
+        p = conn.execute(
+            "SELECT pr.* FROM products pr LEFT JOIN purchases pu ON pu.product_id = pr.id"
+            " WHERE pr.category = ? AND pr.stock > 0 GROUP BY pr.id ORDER BY COALESCE(SUM(pu.qty), 0) DESC, pr.id LIMIT 1",
+            (category,),
+        ).fetchone()
+    return {"found": True, **_card(p)} if p else {"found": False}
+
+
+@mcp.tool()
+def list_products() -> dict:
+    """Names of every product, for speaking and display. No prices or stock: read those fresh when needed.
+    Returns {"products": [{product_id, name, category, spoken_hi}]}.
+    """
+    with get_conn() as conn:
+        return {"products": conn.execute("SELECT id AS product_id, name, category, spoken_hi FROM products ORDER BY id").fetchall()}
+
+
+@mcp.tool()
 def deduct_stock(items: list[LineItem], bill_id: int | None = None) -> dict:
     """Reduce stock after a bill is confirmed. items = [{"product_id": int, "qty": int}].
     Pass the bill_id: stock is then deducted once per bill, and a repeat call returns the first result

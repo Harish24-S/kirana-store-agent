@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 from mcp import ClientSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent import llm_budget  # noqa: E402
 from agent.mcp_client import McpServers, result_text  # noqa: E402
 from agent.prompts import SYSTEM_PROMPT, context_block  # noqa: E402
 from common.db import get_conn  # noqa: E402
@@ -40,7 +41,8 @@ HISTORY = 8
 PREVIEW = 300
 # Tools sent to the LLM (free-tier token budgets are tight). The registry still holds every server tool.
 HIDDEN_TOOLS = {"customer_memory__find_customer", "customer_memory__create_customer", "inventory__check_stock",
-                "supplier__get_supplier_for_products", "supplier__list_reorder_drafts"}
+                "supplier__get_supplier_for_products", "supplier__list_reorder_drafts",
+                "inventory__get_top_seller", "inventory__list_products", "billing__cancel_draft_bill"}
 
 CONFIRM_RE = re.compile(r"\b(haan|haa|ha|han|ok|okay|theek hai|thik hai|confirm|kar do|kardo|yes|chalega|done)\b", re.I)
 # A "confirm" word plus one of these is a change, not a confirmation ("ok, ek aur doodh", "haan par biscuit hata do").
@@ -224,16 +226,20 @@ class KiranaAgent:
     # ----- LLM call with model rotation + fallback -----
 
     def _turn_order(self) -> list[dict]:
-        """Groq models in .env order, but the one that last hit a 429 goes last; Gemini always at the end."""
-        groq = [p for p in self.providers if not p.get("fallback")]
+        """Groq models in .env order, but the one that last hit a 429 goes last; Gemini always at the end.
+        Models at their daily cap are left out."""
+        usable = [p for p in self.providers if llm_budget.available(p["model"])]
+        groq = [p for p in usable if not p.get("fallback")]
         groq.sort(key=lambda p: p["model"] == self.last_429_model)  # stable: keeps .env order otherwise
-        return groq + [p for p in self.providers if p.get("fallback")]
+        return groq + [p for p in usable if p.get("fallback")]
 
     async def _llm(self, msgs: list[dict], st: dict, tools: bool = True):
         """Try st["order"][st["idx"]]; on any API error move on to the next candidate for the rest of the
         turn, without waiting. If every candidate failed, wait the first Groq error's retry-after (<=20s)
         and retry the first Groq model once."""
         order, last_resort = st["order"], False
+        if not order:
+            raise RuntimeError("every model is at its daily request cap")
         while True:
             p = order[st["idx"]]
             kwargs = dict(model=p["model"], messages=msgs, temperature=0, **_model_kwargs(p))
@@ -243,6 +249,7 @@ class KiranaAgent:
                 kwargs.pop("parallel_tool_calls", None)
             try:
                 st["llm_calls"] += 1
+                llm_budget.record(p["model"])
                 resp = await p["client"].chat.completions.create(**kwargs)
             except Exception as e:  # noqa: BLE001
                 st["errors"].append(f"{p['model']}: {type(e).__name__}: {str(e)[:160]}")

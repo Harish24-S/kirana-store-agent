@@ -8,11 +8,12 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 
 - `servers/`: 4 MCP servers over stdio (inventory, billing, customer_memory, supplier). All prices, totals and stock come from here.
 - `common/`: `db.py` (SQLite connection, schema, `run_effect` = once per bill), `text.py` (Roman + Devanagari normalising, typo matching)
-- `agent/`: `mcp_client.py` (starts the servers, passes DB_PATH and TZ), `host.py` (LLM tool loop for Streamlit), `prompts.py`
+- `agent/`, new turn engine: `engine.py` (`StoreEngine`, `CounterSession`, `handle()` yields Say/Show), `parser.py` (words -> JSON: rules, one LLM call, rules again), `phrases.py` (every reply, spoken and on screen), `llm_budget.py` (requests per model per 24 h)
+- `agent/`, Streamlit: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `app.py`, `dashboard.py`, `ui_common.py`: Streamlit UI
-- `scripts/`: seed, reset, CLI demo, smoke test. `tests/`: pytest; `test_bug_*.py` covers the six bugs fixed before the voice work
+- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py` covers the six bugs fixed before the voice work
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation
-- Planned, not built: `agent/engine.py`, `voice/brain.py`, `server/main.py`, `web/`
+- Planned, not built: `voice/brain.py`, `server/main.py`, `web/`
 
 ## Commands
 
@@ -20,6 +21,8 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Tests (temp DB, no LLM): `uv run pytest -q`
 - MCP smoke test (read-only): `uv run python scripts/smoke_mcp.py`
 - Reset the demo DB: `uv run python scripts/reset_demo.py`
+- LLM requests used and left (makes none): `uv run python scripts/budget.py`
+- Parser check with real models (20 requests, 2.5 min; ask first, `--dry-run` is free): `uv run python scripts/parser_eval.py`
 - Streamlit UI: `uv run streamlit run app.py`
 - CLI demo (real LLM, about 10k tokens, resets the DB): `uv run python scripts/cli_demo.py`
 - E2E (real LLMs, about 5 min, uses quota): `E2E=1 uv run pytest tests/test_e2e_demo.py -v`
@@ -33,6 +36,16 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - History: about 30 days of confirmed bills (fixed random seed) plus a few walk-in bills earlier today. Rohan, Priya and Abdul have ONLY their planted visits (Rohan exactly 4). 9 missed_demand rows for Amul. No reorder drafts are seeded.
 - Never change these facts when touching seed.py. Every new product needs a `HINDI` entry (aliases_hi, spoken_hi).
 
+## Engine decisions
+
+- Parser output has one field more than the spec prompt asked for: `unit` (kg, g, l, ml, dozen). The engine turns measures into whole packs, always rounding up, and says so when the customer gets more than asked. Without it "5 kilo atta" would bill five 5 kg bags.
+- `qty` 0 on a removal = the whole line. Empty `say` = the last item ("haan, do kar do"). "maggi do" = give Maggi (1); "maggi do kar do" = make it two.
+- A bare "nahi" never cancels: the bill stays open and the agent asks what to change.
+- A turn cut off while parsing is cancelled; after that it finishes in the background. The same sentence again (or a longer one that starts with it) starts from the bill as it was before.
+- Confirm re-checks stock first. If another customer bought it meanwhile, the bill is corrected and the customer is asked again.
+- A cancelled draft stays in `bills` with no items, so its id is never reused.
+- The engine does not write `missed_demand` rows yet (only Streamlit does).
+
 ## Working rules
 
 - Push every change to https://github.com/Harish24-S/kirana-store-agent (public). Keep README.md matching the code.
@@ -41,5 +54,6 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 ## Status (update at the end of every session)
 
 - 2027-01-01: spec written, moved to Python 3.12, six bugs fixed (Devanagari, wrong matches, half-finished confirms, stock limit, server settings, SQLite locking), each with its own test file.
+- 2027-01-02: turn engine, parser, phrases and the free-tier budget built and tested. Live check with gpt-oss-20b: 16/20 at first; after a prompt fix 3 of the 4 misses passed (the other 16 were not rerun with the new prompt), and a code check now covers the last one. Median about 0.6 s and 610 tokens per call. 24 requests used.
 - The voice SDK, FastAPI, uvicorn and httpx are installed but not used yet.
-- Next: `agent/engine.py`, then the voice brain, API and web page. None of it is started.
+- Next: the voice brain, API and web page (none started), then real answers for the store topics (now "coming soon").

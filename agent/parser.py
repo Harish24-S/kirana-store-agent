@@ -1,0 +1,513 @@
+"""Customer's words in, structured JSON out. Never prices, product ids or replies.
+
+    result = await Parser().parse("do maggi aur ek doodh", bill_items=[])      # -> ParseResult, result.turn = Turn
+
+Step A  rules, no LLM: a sentence made only of confirm / cancel / filler / greeting words.
+Step B  one LLM call (PARSER_MODELS in order, then the Gemini fallback), with a cache and a daily budget.
+Step C  rules for everything, when no model answered or PARSER_MODE=rules.
+
+QUANTITIES. `qty` is the number the customer said and `unit` the measure, if they said one ("aadha kilo" = 0.5 kg,
+"ek darjan" = 1 dozen). Turning that into whole packs needs the product's pack size, so agent/engine.py does it, always
+rounding up: half a kilo of sugar is one 1 kg pack, 5 kg of atta is one 5 kg bag, a dozen eggs is two packs of 6.
+For a removal, qty 0 means the whole line ("biscuit hata do").
+For a quantity with no product ("haan, do kar do"), `say` is empty: the engine applies it to the last item.
+"""
+import asyncio
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+import openai
+from pydantic import BaseModel, Field, field_validator
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent import llm_budget  # noqa: E402
+from common import db  # noqa: E402,F401  (loads .env)
+from common.text import norm  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+MODEL_TIMEOUT = 4.0  # seconds for one model
+TOTAL_TIMEOUT = 8.0  # seconds for all of them
+MIN_SKIP = 60.0  # a model that answered 429 is skipped at least this long
+
+
+class Item(BaseModel):
+    say: str = ""
+    qty: int | float = Field(default=1, ge=0, le=1000)
+    unit: Literal["kg", "g", "l", "ml", "dozen"] | None = None
+    action: Literal["add", "remove", "set"] = "add"
+    ref: Literal["last_time", "usual"] | None = None
+
+    @field_validator("say")
+    @classmethod
+    def _roman(cls, v: str) -> str:
+        return romanise(v)
+
+    @field_validator("qty")
+    @classmethod
+    def _whole(cls, v):
+        return int(v) if math.isfinite(v) and v == int(v) else v
+
+
+class Turn(BaseModel):
+    intent: Literal["order", "change", "confirm", "cancel", "store", "greeting", "other"]
+    lang: Literal["hi", "en"] = "hi"
+    items: list[Item] = Field(default_factory=list, max_length=30)
+    store_topic: Literal["sales", "low_stock", "reorders", "due_today", "missed"] | None = None
+
+
+@dataclass
+class ParseResult:
+    turn: Turn
+    source: str  # rules | cache | llm | fallback (= rules, because no model answered)
+    model: str | None = None
+    ms: int = 0
+    tokens: dict = field(default_factory=dict)  # {prompt, completion}
+    errors: list[str] = field(default_factory=list)
+
+
+# ---------- words ----------
+
+DEVANAGARI = re.compile("[\u0900-\u097f]")
+
+
+def _words(s: str) -> set[str]:
+    return {norm(w) for w in s.split()}
+
+
+def _phrases(s: str) -> list[list[str]]:
+    """Comma-separated phrases as word lists, longest first."""
+    return sorted((norm(p).split() for p in s.split(",")), key=len, reverse=True)
+
+
+NUMBERS = {norm(w): n for n, words in {
+    0.25: "paav pav pao पाव", 0.5: "aadha adha aadhi adhi half आधा आधी", 0.75: "pauna पौना", 1: "ek one a an एक वन",
+    1.25: "sava sawa सवा", 1.5: "dedh डेढ़", 2: "do two दो टू", 2.5: "dhai dhaai adhai ढाई", 3: "teen three तीन थ्री",
+    4: "char chaar four चार", 5: "paanch panch five पाँच", 6: "chhe che chhah chah cheh six छह छः छे", 7: "saat seven सात",
+    8: "aath ath eight आठ", 9: "nau nine नौ", 10: "das dus ten दस", 11: "gyarah gyara eleven ग्यारह",
+    12: "barah bara twelve बारह", 15: "pandrah fifteen पंद्रह", 20: "bees twenty बीस", 25: "pachees pachchees पच्चीस",
+    30: "tees thirty तीस", 50: "pachas pachaas fifty पचास", 100: "sau hundred सौ",
+}.items() for w in words.split()}
+UNITS = {norm(w): u for u, words in {
+    "kg": "kg kgs kilo kilos kilogram किलो केजी", "g": "g gm gms gram grams ग्राम", "l": "l ltr litre litres liter liters लीटर",
+    "ml": "ml एमएल", "dozen": "dozen dozens darjan darzan दर्जन",
+}.items() for w in words.split()}
+
+FILLER = _words("bhaiya bhaiyya bhai ji please bas acha accha na hi to toh भैया भाई जी बस प्लीज़ अच्छा ना ही तो")
+CONFIRM = _phrases("haan,ha,han,haa,ok,okay,theek hai,thik hai,theek,confirm,kar do,kardo,kar dijiye,kar dena,chalega,pakka,yes,"
+                   "done,हाँ,हा,ओके,ठीक है,ठीक,कन्फर्म,कर दो,कर दीजिए,कर देना,चलेगा,पक्का,यस,डन")
+CANCEL = _phrases("cancel,rehne do,rahne do,sab hata do,nahi chahiye,nahin chahiye,kuch nahi chahiye,chhodo,chhod do,"
+                  "कैंसल,कैंसिल,रद्द,रहने दो,सब हटा दो,नहीं चाहिए,कुछ नहीं चाहिए,छोड़ो,छोड़ दो")
+CANCEL_FILLER = [*CONFIRM, *_phrases("order,bill,pura,poora,sab,the,my,ko,karo,mera,ऑर्डर,बिल,पूरा,सब,को,करो,मेरा")]
+NEGATION = _phrases("nahi,nahin,no,mat karo,mat,abhi nahi,ruko,नहीं,मत करो,मत,अभी नहीं,रुको")
+GREETING = _phrases("namaste,namaskar,hello,hi,hey,good morning,good evening,ram ram,kaise ho,kaise hain,aap,"
+                    "नमस्ते,नमस्कार,हेलो,हैलो,राम राम,कैसे हो,कैसे हैं,आप")
+GIVE = _phrases("de do,dedo,de dijiye,de dena,dena,dijiye,daal do,dal do,daal dijiye,laga do,pack kar do,bana do,likh do,chahiye,"
+                "give me,give,i want,i need,i would like,get me,add,put,can i have,can i get,can you give me,"
+                "दे दो,दे दीजिए,दे देना,देना,दीजिए,डाल दो,डाल दीजिए,लगा दो,पैक कर दो,बना दो,लिख दो,चाहिए")
+REMOVE = _phrases("hata do,hata dijiye,hata dena,hatao,hata,nikal do,nikaal do,nikal dijiye,nikalo,nikaalo,kam kar do,kam karo,"
+                  "nahi chahiye,nahin chahiye,mat dena,mat do,rehne do,remove,delete,cancel kar do,cancel,take out,"
+                  "हटा दो,हटा दीजिए,हटा देना,हटाओ,हटा,निकाल दो,निकाल दीजिए,निकालो,कम कर दो,कम करो,नहीं चाहिए,मत देना,मत दो,"
+                  "रहने दो,कैंसल कर दो,कैंसल")
+SET = _phrases("kar do,kardo,kar dijiye,kar dena,make it,make,change to,change,sirf,only,कर दो,कर दीजिए,कर देना,सिर्फ,सिर्फ़")
+LAST_TIME = _phrases("pichli baar,pichhli baar,pichle baar,last time,last wala,wahi wala,wahi wali,wahi,woh wala,woh wali,wo wala,"
+                     "wo wali,vo wala,same,पिछली बार,पिछले बार,वही वाला,वही वाली,वही,वो वाला,वो वाली,वह वाला")
+USUAL = _phrases("usual,hamesha wala,hamesha wali,hamesha,roz wala,roz wali,हमेशा वाला,हमेशा वाली,हमेशा,रोज़ वाला,रोज़ वाली")
+NOISE = _words("mujhe mujhko humein hume mereko ko ka ki ke wala wali wale woh wo vo jo liya li lia tha thi the hai hain bhi aur "
+               "zara ek-dam packet packets pack pouch piece pieces pcs of some i we from in it my bill me lena leta leti hoon hu "
+               "kal aaj par lekin wahan se phir "
+               "मुझे हमें को का की के वाला वाली वाले वो वह जो लिया ली था थी है हैं भी और ज़रा पैकेट पैक पाउच पीस लेना लेता लेती हूँ "
+               "बिल में से फिर पर लेकिन") | FILLER
+QUESTION = _words("kya kitna kitne kitni kab kahan kaun kyun price rate daam what how when where who "
+                  "क्या कितना कितने कितनी कब कहाँ कौन क्यों दाम रेट")
+STORE = [(topic, _phrases(p)) for topic, p in [
+    ("due_today", "kaun aayega,kaun aane wala,kaun aa raha,due today,who is coming,कौन आएगा,कौन आने वाला,कौन आ रहा"),
+    ("missed", "missed,miss hua,miss hui,nahi mila,nahi de paye,khali haath,मिस,नहीं मिला,नहीं दे पाए,खाली हाथ"),
+    ("reorders", "reorder,reorders,supplier,suppliers,mangwana,mangana,रीऑर्डर,सप्लायर,मंगवाना,मंगाना"),
+    ("low_stock", "low stock,stock kam,kam stock,stock mein kya kam,kya khatam,kya kam,running low,out of stock,"
+                  "स्टॉक कम,कम स्टॉक,लो स्टॉक,क्या खत्म,क्या कम"),
+    ("sales", "bikri,sale,sales,kamai,kitna becha,kitna bika,galla,बिक्री,सेल,कमाई,कितना बेचा,कितना बिका,गल्ला"),
+]]
+ENGLISH = _words("i we want need please give me get the and add remove take can could have would like my what how is are make it "
+                 "last time some of two three four five six ten yes no cancel order hello same usual only who when")
+HINGLISH = (_words("bhaiya bhai ji haan nahi aur hai hain wala wali woh do teen char chaar paanch ek dena chahiye hata nikal kar de "
+                   "ka ki ke ko kya pichli baar liya tha mujhe aadha kilo darjan kitna kitni aaj doodh ande cheeni chawal sabun biskut"))
+
+# Devanagari item words -> how `say` spells them. Other words are transliterated letter by letter.
+ROMAN = {norm(k): v for k, v in {
+    "मैगी": "maggi", "मेगी": "maggi", "मैग्गी": "maggi", "नूडल्स": "noodles", "नूडल": "noodles", "यिप्पी": "yippee", "दूध": "doodh",
+    "मिल्क": "milk", "अमूल": "amul", "अमुल": "amul", "मदर": "mother", "डेयरी": "dairy", "डेरी": "dairy", "नंदिनी": "nandini",
+    "बिस्किट": "biscuit", "बिस्कुट": "biscuit", "पारले": "parle", "पार्ले": "parle", "गुड": "good", "डे": "day", "मैरी": "marie", "गोल्ड": "gold",
+    "बॉर्बन": "bourbon", "चावल": "chawal", "बासमती": "basmati", "आटा": "atta", "आशीर्वाद": "aashirvaad", "दाल": "dal", "अरहर": "arhar",
+    "तूर": "toor", "मूंग": "moong", "चना": "chana", "तेल": "tel", "सरसों": "sarson", "चाय": "chai", "पत्ती": "patti", "चीनी": "cheeni",
+    "शक्कर": "shakkar", "साबुन": "sabun", "लक्स": "lux", "डेटॉल": "dettol", "लाइफबॉय": "lifebuoy", "चिप्स": "chips", "लेज़": "lays",
+    "कुरकुरे": "kurkure", "नमकीन": "namkeen", "भुजिया": "bhujia", "अंडा": "anda", "अंडे": "ande", "अंडों": "ande", "ट्रे": "tray",
+    "ब्रेड": "bread", "ब्राउन": "brown", "डबल": "double", "रोटी": "roti", "टाटा": "tata", "रेड": "red", "लेबल": "label",
+    "पनीर": "paneer", "दही": "dahi", "घी": "ghee", "मक्खन": "makkhan", "बटर": "butter", "नमक": "namak", "आलू": "aloo", "प्याज": "pyaaz",
+    "टमाटर": "tamatar", "शैम्पू": "shampoo", "कोक": "coke", "पेप्सी": "pepsi", "पानी": "paani", "माचिस": "maachis", "कॉफी": "coffee",
+    "हल्दी": "haldi", "मिर्च": "mirch", "मसाला": "masala", "चॉकलेट": "chocolate", "केक": "cake", "सिगरेट": "cigarette",
+}.items()}
+LETTERS = dict(zip("अआइईउऊऋएऐओऔऑकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहािीुूृेैोौॉ",
+                   "a aa i ee u oo ri e ai o au o k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h "
+                   "aa i ee u oo ri e ai o au o".split()))
+
+
+def romanise(text: str) -> str:
+    """Lowercase Roman version of item words: known words from ROMAN, the rest letter by letter."""
+    return " ".join(w if not DEVANAGARI.search(w) else ROMAN.get(w) or _letters(w) for w in norm(text).split())
+
+
+def _letters(word: str) -> str:
+    out = []
+    for i, c in enumerate(word):
+        nxt = word[i + 1] if i + 1 < len(word) else ""
+        out.append("n" if c == "\u0902" else LETTERS.get(c, ""))
+        vowel_follows = unicodedata.category(nxt) in ("Mc", "Mn") and nxt != "\u0902" if nxt else True  # no "a" at the end
+        if "क" <= c <= "ह" and not vowel_follows:
+            out.append("a")
+    return "".join(out)
+
+
+def spoken_word(say: str, heard: str) -> str:
+    """How to say the customer's own word in Hindi: a known spelling, or the word they said if they spoke Devanagari."""
+    known = {v: k for k, v in reversed(ROMAN.items())}
+    original = {romanise(w): w for w in norm(heard).split() if DEVANAGARI.search(w)}
+    return " ".join(original.get(w) or known.get(w) or w for w in say.split())
+
+
+def _tokens(text: str) -> list[str]:
+    """Normalised words; decimals stay whole and "2kg" becomes "2 kg"."""
+    text = re.sub(r"(\d)\.(?=\d)", r"\1xpointx", text)
+    out = []
+    for w in norm(text).split():
+        m = re.fullmatch(r"(\d+(?:xpointx\d+)?)(\D*)", w)
+        if m and (not m[2] or m[2] in UNITS):
+            out += [m[1].replace("xpointx", "."), *([m[2]] if m[2] else [])]
+        else:
+            out.append(w.replace("xpointx", ""))
+    return out
+
+
+def _number(word: str) -> float | None:
+    if word in NUMBERS:
+        return NUMBERS[word]
+    try:
+        return float(word) if word[0].isdigit() else None
+    except ValueError:
+        return None
+
+
+def _take(tokens: list[str], phrases: list[list[str]], mark: str | None = None) -> tuple[list[str], bool]:
+    """Remove every phrase found (longest first). `mark` is left in its place."""
+    out, i, found = [], 0, False
+    while i < len(tokens):
+        p = next((p for p in phrases if tokens[i : i + len(p)] == p), None)
+        if p:
+            found, i = True, i + len(p)
+            out += [mark] if mark else []
+        else:
+            out.append(tokens[i])
+            i += 1
+    return out, found
+
+
+def _has(tokens: list[str], phrases: list[list[str]]) -> bool:
+    return _take(tokens, phrases)[1]
+
+
+def _only(tokens: list[str], phrases: list[list[str]], filler: list[list[str]] = []) -> bool:
+    """True if the sentence has at least one of the phrases, and nothing else but filler."""
+    rest, found = _take(tokens, phrases)
+    rest, _ = _take(rest, filler)
+    return found and all(w in FILLER for w in rest)
+
+
+def detect_lang(text: str) -> str:
+    """"en" only for a really English sentence; Hinglish in Roman letters is "hi"."""
+    words = norm(text).split()
+    if DEVANAGARI.search(text) or any(w in HINGLISH for w in words):
+        return "hi"
+    return "en" if any(w in ENGLISH for w in words) else "hi"
+
+
+# ---------- step A: no LLM ----------
+
+def quick_parse(text: str) -> Turn | None:
+    """Confirm, cancel, a bare "nahi", a greeting or only filler. None = the sentence says more than that."""
+    tokens = _tokens(text)
+    lang = detect_lang(text)
+    if _only(tokens, CANCEL, CANCEL_FILLER):  # first: "haan cancel kar do" has confirm words too
+        return Turn(intent="cancel", lang=lang)
+    if _only(tokens, CONFIRM):
+        return Turn(intent="confirm", lang=lang)
+    if _only(tokens, GREETING):
+        return Turn(intent="greeting", lang=lang)
+    if _only(tokens, NEGATION, CONFIRM) or all(w in FILLER for w in tokens):
+        return Turn(intent="other", lang=lang)
+    return None
+
+
+# ---------- step C: rules ----------
+
+def _segments(text: str) -> list[list[str]]:
+    """Split on commas, aur, and, और, and sentence ends. "ek aur doodh" (one more milk) stays together."""
+    out = []
+    for part in re.split(r"[,;+&।?!\n]|\.(?!\d)", text):
+        seg: list[str] = []
+        for w in _tokens(part):
+            if w in ("aur", "and", "और", "or"):
+                lead = [x for x in seg if x not in NOISE and not any(x == p[0] for p in CONFIRM)]
+                if len(lead) == 1 and _number(lead[0]) is not None:
+                    continue  # number + aur = "more"
+                out.append(seg)
+                seg = []
+            else:
+                seg.append(w)
+        out.append(seg)
+    return [s for s in out if s]
+
+
+def _pairs(tokens: list[str]) -> list[tuple[list[str], float | None, str | None]]:
+    """(item words, number, unit) in one segment: "do maggi ek doodh" -> two pairs, "doodh 2" -> one."""
+    runs: list = []  # ("n", number, unit) and ("w", words) in turn
+    for i, w in enumerate(tokens):
+        n = _number(w)
+        if w in ("a", "an", "pav", "pao", norm("पाव")) and not (i + 1 < len(tokens) and (w in ("a", "an") or tokens[i + 1] in UNITS)):
+            n = None  # "pav" alone is bread
+        if n is not None:
+            if runs and runs[-1][0] == "n" and runs[-1][2] is None:  # "do sau gram", "ek aadha"
+                runs[-1] = ("n", runs[-1][1] * n if n == 100 else n, None)
+            else:
+                runs.append(("n", n, None))
+        elif w in UNITS and runs and runs[-1][0] == "n" and runs[-1][2] is None:
+            runs[-1] = ("n", runs[-1][1], UNITS[w])
+        elif w in NOISE:
+            continue
+        elif runs and runs[-1][0] == "w":
+            runs[-1][1].append(w)
+        else:
+            runs.append(("w", [w]))
+    if runs and runs[0][0] == "w" and runs[-1][0] == "n":  # item first: "maggi do", "maggi 2 doodh 1"
+        runs = [r for i in range(0, len(runs), 2) for r in (runs[i + 1], runs[i])]
+    out, num = [], None
+    for r in runs:
+        if r[0] == "n":
+            num = r
+        else:
+            out.append((r[1], num[1] if num else None, num[2] if num else None))
+            num = None
+    if num:
+        out.append(([], num[1], num[2]))
+    return out
+
+
+def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
+    """The whole job without a model. Less clever than one: unknown words become the item."""
+    if quick := quick_parse(text):
+        return quick
+    lang, all_tokens = detect_lang(text), _tokens(text)
+    numbers = any(_number(w) is not None for w in _take(all_tokens, GIVE + SET + REMOVE)[0] if w not in ("a", "an"))
+    for topic, phrases in STORE:
+        if not numbers and _has(all_tokens, phrases):
+            return Turn(intent="store", lang=lang, store_topic=topic)
+    if not numbers and any(w in QUESTION for w in all_tokens):
+        return Turn(intent="other", lang=lang)
+
+    on_bill = {w for name in bill_items for w in norm(name).split()}
+    found = []  # (words, number, unit, action, ref, segment had a verb)
+    for seg in _segments(text):
+        seg, last = _take(seg, LAST_TIME)
+        seg, usual = _take(seg, USUAL)
+        seg, remove = _take(seg, REMOVE)
+        seg, give = _take(seg, GIVE)
+        before_set = seg
+        seg, set_ = _take(seg, SET)
+        if not remove and not set_ and not give and len(seg) > 1 and seg[-1] in ("do", "दो"):
+            seg, give = seg[:-1], True  # "maggi do" = give Maggi; "maggi do kar do" above = make it two
+        # Confirm words are never part of an item: "haan, do kar do"
+        seg = _take(seg, [p for p in CONFIRM if p[0] not in ("kar", "कर")])[0]
+        pairs = _pairs(seg)
+        if (last or usual) and not pairs:
+            pairs = [([], None, None)]
+        for words, n, unit in pairs:
+            if not words and not (last or usual or set_ or remove):
+                continue
+            action = "remove" if remove else "add"
+            if set_ and n is not None and not remove:
+                # "doodh do kar do" = make it two. "do maggi kar do" is an order, unless Maggi is on the bill.
+                number_last = before_set != seg and bool(words) and seg and _number(seg[-1]) is not None
+                if not words or number_last or on_bill & set(words):
+                    action = "set"
+            found.append([words, n, unit, action, "last_time" if last else "usual" if usual else None, give or set_ or remove])
+    # "biscuit aur doodh hata do": the verb at the end also covers bare items before it
+    for i in range(len(found) - 2, -1, -1):
+        if found[i + 1][3] == "remove" and found[i][1] is None and not found[i][5] and bill_items:
+            found[i][3], found[i][5] = "remove", True
+
+    items = [Item(say=romanise(" ".join(w)), qty=n if n is not None else (0 if action == "remove" else 1),
+                  unit=unit, action=action, ref=ref) for w, n, unit, action, ref, _ in found]
+    # A long sentence with one "item", no number, no verb like "dena" and no "pichli baar" is just talk
+    chatty = len(items) == 1 and len(all_tokens) > 5 and not numbers and not found[0][5] and not items[0].ref
+    if not items or chatty:
+        return Turn(intent="other", lang=lang)
+    change = bool(bill_items) or any(i.action != "add" for i in items)
+    return Turn(intent="change" if change else "order", lang=lang, items=items)
+
+
+# ---------- step B: the LLM ----------
+
+SYSTEM_PROMPT = """Turn one sentence from an Indian grocery counter into JSON only. Omit null fields.
+{"intent":"order|change|confirm|cancel|store|greeting|other","lang":"hi|en","items":[{"say","qty","unit":"kg|g|l|ml|dozen|null","action":"add(default)|remove|set","ref":"last_time|usual|null"}],"store_topic":"sales|low_stock|reorders|due_today|missed|null"}
+say: only the item words, lowercase Roman, not translated (दूध = doodh).
+qty: default 1, aadha 0.5, ek darjan = 1 dozen. "do" before an item is 2; in "de do", "kar do" it is a verb. "X do kar do": set X to 2. "do X kar do": add.
+hata do, rehne do: remove, qty 0 if no number.
+change: edits the bill. store: owner asks about the shop. Questions, chat: other.
+lang: en only for real English.
+"दो मैगी और आधा किलो चीनी" {"intent":"order","lang":"hi","items":[{"say":"maggi","qty":2},{"say":"cheeni","qty":0.5,"unit":"kg"}]}
+"pichli baar wala biscuit, do ande de do" {"intent":"order","lang":"hi","items":[{"say":"biscuit","qty":1,"ref":"last_time"},{"say":"ande","qty":2}]}
+"sabun hata do, ek chai" {"intent":"change","lang":"hi","items":[{"say":"sabun","qty":0,"action":"remove"},{"say":"chai","qty":1}]}
+"how much did we sell today" {"intent":"store","lang":"en","items":[],"store_topic":"sales"}"""
+PROMPT_VERSION = hashlib.sha1(SYSTEM_PROMPT.encode()).hexdigest()[:8]  # a new prompt never reads old cache entries
+
+
+def _providers() -> list[dict]:
+    names = os.getenv("PARSER_MODELS") or os.getenv("GROQ_MODELS") or ""
+    main = openai.AsyncOpenAI(base_url=os.getenv("OPENAI_BASE_URL"), api_key=os.getenv("OPENAI_API_KEY") or "none",
+                              max_retries=0, timeout=MODEL_TIMEOUT)
+    out = [{"model": m.strip(), "client": main} for m in names.split(",") if m.strip()]
+    if os.getenv("FALLBACK_API_KEY") and os.getenv("FALLBACK_MODEL"):
+        out.append({"model": os.getenv("FALLBACK_MODEL"), "fallback": True,
+                    "client": openai.AsyncOpenAI(base_url=os.getenv("FALLBACK_BASE_URL"), api_key=os.getenv("FALLBACK_API_KEY"),
+                                                 max_retries=0, timeout=MODEL_TIMEOUT)})
+    return out
+
+
+def _model_kwargs(p: dict) -> dict:
+    if p.get("fallback"):
+        return {"max_tokens": 1024}  # Gemma has no JSON mode
+    kw: dict = {"max_tokens": 700, "response_format": {"type": "json_object"}}
+    if "gpt-oss" in p["model"]:
+        kw["extra_body"] = {"reasoning_effort": "low"}
+    return kw
+
+
+def read_reply(content: str | None, text: str, bill_items: list[str] = ()) -> Turn:
+    """Model output -> Turn. Raises ValueError (pydantic's too) if it is not usable."""
+    s = re.sub(r"<(think|thought|reasoning)>.*?</\1>", "", content or "", flags=re.S | re.I)
+    s = re.sub(r"^.*</(think|thought|reasoning)>", "", s, flags=re.S | re.I)  # closing tag without an opening one
+    m = re.search(r"\{.*\}", s, re.S)  # also drops code fences
+    if not m:
+        raise ValueError("no JSON in the reply")
+    data = json.loads(m.group(0))
+    data["items"] = [{k: v for k, v in i.items() if v is not None} for i in data.get("items") or []]
+    turn = Turn.model_validate({k: v for k, v in data.items() if v is not None})
+    # Cheap checks that do not need a model
+    if DEVANAGARI.search(text):
+        turn.lang = "hi"
+    if not any(_number(w) is not None for w in _take(_tokens(text), REMOVE + GIVE + SET)[0] if w not in ("a", "an")):
+        for i in turn.items:
+            if i.action == "remove":
+                i.qty = 0  # no number said: the whole line
+    said = {_number(w) for w in _tokens(text)}
+    for i in turn.items:
+        if i.unit == "dozen" and i.qty >= 12 and i.qty % 12 == 0 and i.qty not in said:
+            i.qty = int(i.qty // 12)  # "ek darjan" read as 12 dozen: that would bill 144 eggs
+    if bill_items and turn.intent in ("order", "change") and all(i.action != "remove" for i in turn.items):
+        # Models sometimes miss "biscuit rehne do" next to an order, and the customer would pay for it
+        missed = [i for i in rule_parse(text, bill_items).items if i.action == "remove" and i.say]
+        turn.items = [*missed, *(i for i in turn.items if i.say not in {m.say for m in missed})]
+    if turn.intent in ("confirm", "cancel", "greeting", "other") and turn.items:
+        turn.intent = "change"  # never confirm or drop a bill when items were mentioned too
+    if turn.intent in ("order", "change") and not turn.items:
+        turn.intent = "other"
+    if turn.intent == "store" and not turn.store_topic:
+        turn.intent = "other"
+    return turn
+
+
+class Parser:
+    """Keeps the rate-limit state between turns, so one instance should live as long as the app."""
+
+    def __init__(self, providers: list[dict] | None = None):
+        self._providers = providers
+        self._skip_until: dict[str, float] = {}
+
+    @property
+    def providers(self) -> list[dict]:
+        if self._providers is None:
+            self._providers = _providers()
+        return self._providers
+
+    @staticmethod
+    def cache_path() -> Path:
+        return Path(os.getenv("PARSE_CACHE_FILE") or ROOT / "data" / "parse_cache.json")
+
+    @staticmethod
+    def cache_key(text: str, bill_items: list[str]) -> str:
+        # _tokens, not norm: "1.5 kg" and "15 kg" must not share an entry
+        return "|".join([PROMPT_VERSION, " ".join(_tokens(text)), ",".join(sorted(bill_items))])
+
+    async def parse(self, text: str, bill_items: list[str] = ()) -> ParseResult:
+        t0 = time.perf_counter()
+        bill_items = list(bill_items)
+
+        def result(turn: Turn, source: str, **kw) -> ParseResult:
+            return ParseResult(turn, source, ms=round((time.perf_counter() - t0) * 1000), **kw)
+
+        if quick := quick_parse(text):
+            return result(quick, "rules")
+        if (os.getenv("PARSER_MODE") or "auto").lower() == "rules":
+            return result(rule_parse(text, bill_items), "rules")
+        key = self.cache_key(text, bill_items)
+        if hit := llm_budget.read_json(self.cache_path()).get(key):
+            return result(Turn.model_validate(hit), "cache")
+
+        errors: list[str] = []
+        for p in self.providers:
+            left = TOTAL_TIMEOUT - (time.perf_counter() - t0)
+            if left <= 0.2:
+                errors.append("out of time")
+                break
+            model = p["model"]
+            if time.monotonic() < self._skip_until.get(model, 0):
+                errors.append(f"{model}: skipped after a 429")
+                continue
+            if not llm_budget.available(model):
+                errors.append(f"{model}: daily cap reached")
+                continue
+            try:
+                turn, tokens = await asyncio.wait_for(self._ask(p, text, bill_items), min(MODEL_TIMEOUT, left))
+            except Exception as e:  # noqa: BLE001  whatever went wrong, the next model or the rules answer
+                if isinstance(e, openai.RateLimitError):
+                    self._skip_until[model] = time.monotonic() + _retry_after(e)
+                errors.append(f"{model}: {type(e).__name__}: {str(e)[:160]}")
+                continue
+            with llm_budget.edit_json(self.cache_path()) as cache:
+                cache[key] = turn.model_dump()
+            return result(turn, "llm", model=model, tokens=tokens, errors=errors)
+        return result(rule_parse(text, bill_items), "fallback", errors=errors)
+
+    async def _ask(self, p: dict, text: str, bill_items: list[str]) -> tuple[Turn, dict]:
+        user = f"Open bill: {', '.join(bill_items)}\n{text}" if bill_items else text
+        llm_budget.record(p["model"])
+        resp = await p["client"].chat.completions.create(
+            model=p["model"], temperature=0,
+            messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}], **_model_kwargs(p))
+        u = resp.usage
+        tokens = {"prompt": getattr(u, "prompt_tokens", 0) or 0, "completion": getattr(u, "completion_tokens", 0) or 0}
+        return read_reply(resp.choices[0].message.content, text, bill_items), tokens
+
+
+def _retry_after(e: openai.RateLimitError) -> float:
+    try:
+        return max(MIN_SKIP, float(e.response.headers.get("retry-after")))
+    except (TypeError, ValueError, AttributeError):
+        return MIN_SKIP

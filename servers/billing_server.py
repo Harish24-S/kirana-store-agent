@@ -130,6 +130,21 @@ def update_draft_bill(bill_id: int, items: list[BillItem]) -> dict:
 
 
 @mcp.tool()
+def cancel_draft_bill(bill_id: int) -> dict:
+    """Cancel an open draft by emptying it. Safe to repeat. The row stays (with no items and total 0), so its
+    bill_id is never given to another customer. Returns {bill_id, cancelled: true} or {error}.
+    """
+    with get_conn() as conn:
+        bill = _load(conn, bill_id)
+        if not bill:
+            return {"error": f"bill_id {bill_id} not found"}
+        cur = conn.execute("UPDATE bills SET items_json = '[]', total = 0 WHERE id = ? AND status = 'draft'", (bill_id,))
+        if cur.rowcount == 0:
+            return {"error": f"bill #{bill_id} is already {bill['status']}; cannot cancel it"}
+    return {"bill_id": bill_id, "cancelled": True}
+
+
+@mcp.tool()
 def confirm_bill(bill_id: int) -> dict:
     """Confirm a draft bill after the customer says yes. Returns the final bill plus
     items = [{product_id, qty, price}] to pass straight to deduct_stock and record_purchase.
@@ -140,6 +155,8 @@ def confirm_bill(bill_id: int) -> dict:
         bill = _load(conn, bill_id)
         if not bill:
             return {"error": f"bill_id {bill_id} not found"}
+        if not json.loads(bill["items_json"]):
+            return {"error": f"bill #{bill_id} was cancelled"}
         # Conditional update so two confirms can't both succeed.
         cur = conn.execute("UPDATE bills SET status = 'confirmed' WHERE id = ? AND status = 'draft'", (bill_id,))
         view = _view(_load(conn, bill_id), conn)

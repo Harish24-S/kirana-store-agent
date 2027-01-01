@@ -1,0 +1,191 @@
+"""Everything the agent says, as templates. No LLM writes a reply.
+
+    compose("hi", [("swap", {"a": P(amul), "b": P(mother_dairy)})], ("total_ask", {"total": Rs(85)}))
+    -> Say(voice="अमूल दूध खत्म है, मदर डेयरी दूध डाल दिया। कुल पचासी रुपये, पक्का कर दूँ?",
+           screen="Amul Taaza Milk khatam hai, Mother Dairy Toned Milk daal diya. Kul ₹85, pakka kar doon?")
+
+`voice` is spoken: Devanagari, numbers as words, no ₹, digits, emoji or brackets. `screen` is the caption: Roman
+Hinglish (or English) with digits and ₹. Env VOICE_SCRIPT=roman speaks Hinglish instead, to compare by ear.
+"""
+import os
+import re
+from dataclasses import dataclass
+
+# ---------- numbers ----------
+
+HI = ("शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस "
+      "बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस "
+      "चालीस इकतालीस बयालीस तैंतालीस चौवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ "
+      "साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी "
+      "अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे").split()
+RO = ("shunya ek do teen chaar paanch chhah saat aath nau das gyaarah baarah terah chaudah pandrah solah satrah athaarah unnees "
+      "bees ikkees baees teees chaubees pachchees chhabbees sattaees atthaees untees tees ikattees battees taintees chauntees paintees chhattees saintees adtees untaalees "
+      "chaalees iktaalees bayaalees taintaalees chauvaalees paintaalees chhiyaalees saintaalees adtaalees unchaas pachaas ikyaavan baavan tirpan chauvan pachpan chhappan sattaavan atthaavan unsath "
+      "saath iksath baasath tirsath chaunsath painsath chhiyaasath sadsath adsath unhattar sattar ikhattar bahattar tihattar chauhattar pachhattar chhihattar satahattar athhattar unaasi "
+      "assi ikyaasi bayaasi tiraasi chauraasi pachaasi chhiyaasi sattaasi atthaasi navaasi nabbe ikyaanve baanve tiraanve chauraanve pachaanve chhiyaanve sattaanve atthaanve ninyaanve").split()
+EN_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+           "eighteen nineteen").split()
+EN_TENS = ["", "", *"twenty thirty forty fifty sixty seventy eighty ninety".split()]
+assert len(HI) == len(RO) == 100
+
+
+def _en(n: int) -> str:
+    return EN_ONES[n] if n < 20 else EN_TENS[n // 10] + (f"-{EN_ONES[n % 10]}" if n % 10 else "")
+
+
+def number_words(n: int, script: str = "deva") -> str:
+    """Whole numbers up to 99,99,999 in words. script: deva | roman | en."""
+    small = {"deva": HI.__getitem__, "roman": RO.__getitem__, "en": _en}[script]
+    hundred, thousand, lakh = {"deva": ("सौ", "हज़ार", "लाख"), "roman": ("sau", "hazaar", "laakh"),
+                               "en": ("hundred", "thousand", "lakh")}[script]
+    if n < 100:
+        return small(n)
+    parts = []
+    for size, word in [(100_000, lakh), (1000, thousand), (100, hundred)]:
+        if n >= size:
+            parts.append(f"{small(n // size)} {word}")
+            n %= size
+    return " ".join(parts + ([small(n)] if n else []))
+
+
+# ---------- values in templates: each knows how to be spoken and how to be shown ----------
+
+def short_name(name: str) -> str:
+    """Product name without its size: "Maggi 2-Minute Noodles 70g" -> "Maggi Noodles"."""
+    return " ".join(re.sub(r"\([^)]*\)|\b\d+-Minute\b|\b\d+(\.\d+)?\s*(kg|g|ml|l|pcs)\b", "", name, flags=re.I).split())
+
+
+@dataclass(frozen=True)
+class P:
+    """A product: {"name", "spoken_hi"}."""
+    product: dict
+
+    def voice(self, script: str) -> str:
+        hindi = self.product.get("spoken_hi") if script == "deva" else None
+        return hindi or " ".join(re.sub(r"[\d()₹]", " ", short_name(self.product["name"])).split())
+
+    def screen(self) -> str:
+        return short_name(self.product["name"])
+
+
+@dataclass(frozen=True)
+class Heard:
+    """The customer's own word for something we do not sell: Roman, and how to say it in Hindi."""
+    roman: str
+    hindi: str
+
+    def voice(self, script: str) -> str:
+        text = self.hindi if script == "deva" else self.roman
+        text = re.sub(r"\d+", lambda m: f" {number_words(int(m[0]) % 10_000_000, script)} ", text)
+        return " ".join(re.sub(r"[()₹]", " ", text).split())
+
+    def screen(self) -> str:
+        return self.roman
+
+
+@dataclass(frozen=True)
+class N:
+    """A count, or a pack size with its unit: N(1, "kg")."""
+    n: int
+    unit: str | None = None
+    UNITS = {"kg": ("किलो", "kilo", "kilo"), "g": ("ग्राम", "gram", "grams"), "l": ("लीटर", "litre", "litre"),
+             "ml": ("मिलीलीटर", "ml", "ml"), "pcs": ("पीस", "piece", "pieces")}
+
+    def voice(self, script: str) -> str:
+        unit = self.UNITS[self.unit][("deva", "roman", "en").index(script)] if self.unit else ""
+        return f"{number_words(self.n, script)} {unit}".strip()
+
+    def screen(self) -> str:
+        return f"{self.n} {self.unit}" if self.unit else str(self.n)
+
+
+@dataclass(frozen=True)
+class Rs:
+    rupees: int
+
+    def voice(self, script: str) -> str:
+        one = self.rupees == 1
+        word = {"deva": "रुपया" if one else "रुपये", "roman": "rupaya" if one else "rupaye", "en": "rupee" if one else "rupees"}[script]
+        return f"{number_words(self.rupees, script)} {word}"
+
+    def screen(self) -> str:
+        return f"₹{self.rupees}"
+
+
+@dataclass(frozen=True)
+class Say:
+    voice: str
+    screen: str
+
+
+# ---------- templates: Devanagari, Roman Hinglish, English ----------
+
+NOTES = {  # short clauses, joined with commas into the first sentence
+    "swap": ("{a} खत्म है, {b} डाल दिया", "{a} khatam hai, {b} daal diya", "{a} is out of stock, so I added {b}"),
+    "no_stock": ("{a} खत्म है", "{a} khatam hai", "{a} is out of stock"),
+    "limited": ("{a} सिर्फ {n} बचे हैं", "{a} sirf {n} bache hain", "only {n} {a} left"),
+    "not_sold": ("{a} हमारे यहाँ नहीं मिलता", "{a} hamare yahan nahi milta", "we don't sell {a}"),
+    "no_record": ("पिछली बार का रिकॉर्ड नहीं मिला, {b} डाल दिया", "pichli baar ka record nahi mila, {b} daal diya",
+                  "I have no record of last time, so I added {b}"),
+    "pack": ("{a} का पैकेट {size} का है", "{a} ka packet {size} ka hai", "{a} comes in packs of {size}"),
+    "removed": ("{a} हटा दिया", "{a} hata diya", "removed {a}"),
+    "set": ("{a} अब {n} हैं", "{a} ab {n} hain", "{a} is now {n}"),
+    "not_on_bill": ("{a} बिल में नहीं है", "{a} bill mein nahi hai", "{a} is not on the bill"),
+    "more_on_screen": ("बाकी स्क्रीन पर देखिए", "baaki screen par dekhiye", "the rest is on the screen"),
+}
+ENDINGS = {  # the last sentence, or a whole reply of at most two
+    "total_ask": ("कुल {total}, पक्का कर दूँ?", "Kul {total}, pakka kar doon?", "That's {total}, shall I confirm?"),
+    "anything_else": ("और कुछ चाहिए?", "Aur kuch chahiye?", "Anything else?"),
+    "confirmed": ("शुक्रिया, ऑर्डर पक्का हो गया। कुल {total} हुए।", "Shukriya, order pakka ho gaya. Kul {total} hue.",
+                  "Thank you, your order is confirmed. The total is {total}."),
+    "already_confirmed": ("पिछला ऑर्डर पक्का हो चुका है। और कुछ चाहिए?", "Pichla order pakka ho chuka hai. Aur kuch chahiye?",
+                          "Your last order is already confirmed. Anything else?"),
+    "confirm_failed": ("माफ़ कीजिए, ऑर्डर पूरा नहीं हुआ। एक बार फिर हाँ बोलिए।", "Maaf kijiye, order poora nahi hua. Ek baar phir haan boliye.",
+                       "Sorry, the order did not go through. Please say yes once more."),
+    "cancelled": ("ठीक है, बिल रद्द कर दिया।", "Theek hai, bill cancel kar diya.", "Okay, I cancelled the bill."),
+    "bill_empty": ("अब बिल खाली है।", "Ab bill khaali hai.", "The bill is empty now."),
+    "no_bill": ("अभी कोई बिल खुला नहीं है। बताइए, क्या चाहिए?", "Abhi koi bill khula nahi hai. Bataiye, kya chahiye?",
+                "There is no open bill yet. What would you like?"),
+    "greeting": ("नमस्ते! बताइए, क्या चाहिए?", "Namaste! Bataiye, kya chahiye?", "Hello! What would you like?"),
+    "other": ("माफ़ कीजिए, समझ नहीं आया। सामान का नाम और गिनती बताइए।", "Maaf kijiye, samajh nahi aaya. Saamaan ka naam aur ginti bataiye.",
+              "Sorry, I didn't get that. Please tell me the item and how many."),
+    "other_open": ("बिल अभी खुला है, कुल {total}। कुछ बदलना है या पक्का कर दूँ?", "Bill abhi khula hai, kul {total}. Kuch badalna hai ya pakka kar doon?",
+                   "Your bill is still open, {total}. Change something, or shall I confirm?"),
+    "which_item": ("कौन सा सामान? नाम बताइए।", "Kaun sa saamaan? Naam bataiye.", "Which item do you mean?"),
+    "no_usual": ("आपका पुराना रिकॉर्ड नहीं मिला। बताइए, क्या चाहिए?", "Aapka purana record nahi mila. Bataiye, kya chahiye?",
+                 "I have no record of your earlier orders. What would you like?"),
+    "store_soon": ("दुकान की यह जानकारी जल्दी आ रही है।", "Dukaan ki yeh jaankari jaldi aa rahi hai.", "Store reports are coming soon."),
+    "error": ("माफ़ कीजिए, अभी दिक्कत आ रही है। एक बार फिर बोलिए।", "Maaf kijiye, abhi dikkat aa rahi hai. Ek baar phir boliye.",
+              "Sorry, something went wrong. Please say that again."),
+}
+MAX_SPOKEN_NOTES = 3  # the spoken reply stays short; the caption always has everything
+
+
+def _voice_script() -> str:
+    return "roman" if (os.getenv("VOICE_SCRIPT") or "deva").lower() == "roman" else "deva"
+
+
+def _fill(template: tuple[str, str, str], column: int, values: dict, speak: str | None) -> str:
+    return template[column].format(**{k: v.voice(speak) if speak else v.screen() for k, v in values.items()})
+
+
+def _join(clauses: list[str], ending: str, stop: str) -> str:
+    if not clauses:
+        return ending
+    first = ", ".join(clauses)
+    return f"{first[0].upper()}{first[1:]}{stop} {ending}".strip()
+
+
+def compose(lang: str, notes: list[tuple[str, dict]], ending: tuple[str, dict] | str) -> Say:
+    """notes = [(key in NOTES, values)], ending = (key in ENDINGS, values) or just the key."""
+    end_key, end_values = (ending, {}) if isinstance(ending, str) else ending
+    script = "en" if lang == "en" else _voice_script()
+    voice_col = ("deva", "roman", "en").index(script)
+    screen_col = 2 if lang == "en" else 1
+    spoken = notes if len(notes) <= MAX_SPOKEN_NOTES else [*notes[: MAX_SPOKEN_NOTES - 1], ("more_on_screen", {})]
+    return Say(
+        voice=_join([_fill(NOTES[k], voice_col, v, script) for k, v in spoken],
+                    _fill(ENDINGS[end_key], voice_col, end_values, script), "।" if script == "deva" else "."),
+        screen=_join([_fill(NOTES[k], screen_col, v, None) for k, v in notes],
+                     _fill(ENDINGS[end_key], screen_col, end_values, None), "."),
+    )

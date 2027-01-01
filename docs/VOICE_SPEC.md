@@ -15,6 +15,11 @@ HARD RULES
 6. Every reply exists twice: `voice` (what is spoken) and `screen` (Roman Hinglish or English caption). Spoken replies are at most 2 short sentences. Never read out the whole bill.
 7. Supplier messages are drafted only, never sent.
 8. Free tiers only. Never print, log or commit keys. Never read .env; ask me if a value is missing.
+9. Free-tier budget. Groq's free plan allows 100 requests a day and 10 a minute PER MODEL, and the live demo needs them.
+   - Env PARSER_MODE: "rules" = no LLM at all, "auto" = normal. Automated tests, Playwright, curl checks and debugging always use rules or a fake parser. Use auto only where a prompt says "real models".
+   - agent/llm_budget.py counts requests per model over the last 24 hours in data/llm_usage.json (git-ignored, never cleared by a demo reset). Env LLM_DAILY_CAP, default 90 per model: at the cap, that model is treated as unavailable. scripts/budget.py prints used and left per model.
+   - Successful LLM parses are cached in data/parse_cache.json (git-ignored), keyed by the normalised sentence, the product names on the open bill and a prompt version, so repeating a sentence costs nothing.
+   - Before any real-model run, print how many requests it will use. Never loop or repeat a real-model run without asking the owner.
 
 SCREEN ACTIONS (brain -> page; names are a fixed contract)
 bill_updated {bill|null}

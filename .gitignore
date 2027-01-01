@@ -4,4 +4,6 @@ __pycache__/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/llm_usage.json*
+data/parse_cache.json*
 .DS_Store

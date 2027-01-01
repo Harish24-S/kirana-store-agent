@@ -52,6 +52,16 @@ sequenceDiagram
     H-->>C: thanks + total + "Owner note: low stock: Maggi (3 left)… Reorder draft ready"
 ```
 
+### Turn engine (for the voice agent, in progress)
+
+The voice mode will not use the LLM tool loop above. `agent/engine.py` takes one sentence and returns speech and screen actions:
+
+1. `agent/parser.py` turns the sentence into JSON (intent, items, quantities). Pure "haan" or "cancel" needs no LLM, everything else one call, and rules take over if no model answers.
+2. The engine picks products, swaps what is out of stock, and makes, changes and confirms bills in code, through the MCP servers. Measures are rounded up to whole packs (half a kilo of sugar is one 1 kg pack), and the agent says so.
+3. `agent/phrases.py` holds every reply as a template: Hindi in Devanagari with numbers as words to speak, and Hinglish or English with digits for the screen.
+
+Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left. The voice connection, API and web page are not built yet.
+
 ## MCP tools
 
 **inventory**
@@ -60,11 +70,14 @@ sequenceDiagram
 - `suggest_alternatives`: in-stock substitutes, same category, closest price.
 - `deduct_stock`: all-or-nothing stock reduction after confirm, once per bill; returns `low_stock_after`.
 - `get_low_stock`: products at or below reorder level.
+- `get_top_seller`: best-selling in-stock product of a category, for "the one from last time" without a record.
+- `list_products`: names and spoken Hindi names, for speaking and display.
 
 **billing**
 - `create_draft_bill`: draft bill from `[{product_id, qty}]`; prices come from the DB, and quantities are capped at current stock (`adjusted`).
 - `update_draft_bill`: replace all items of a draft (e.g. "biscuit hata do").
 - `confirm_bill`: finalise a draft; returns items for stock and history updates. Safe to repeat.
+- `cancel_draft_bill`: cancel an open draft. Safe to repeat.
 - `get_bill`: fetch any bill with lines, total and printable text.
 
 **customer_memory**
@@ -96,7 +109,7 @@ uv run python scripts/reset_demo.py     # drop + reseed demo data
 uv run streamlit run app.py
 ```
 
-Tests: `uv run pytest -q` (server unit tests). End-to-end against the real LLMs: `E2E=1 uv run pytest tests/test_e2e_demo.py -v`.
+Tests: `uv run pytest -q` (servers, parser rules, phrases and engine; no LLM). End-to-end against the real LLMs: `E2E=1 uv run pytest tests/test_e2e_demo.py -v`.
 
 ## Demo script
 

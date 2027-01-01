@@ -1,0 +1,675 @@
+"""The turn engine: one sentence in, speech and screen actions out. Voice and typed mode both use it.
+
+    engine = StoreEngine()
+    await engine.start()
+    session = CounterSession({"id": 1, "name": "Rohan Sharma"})
+    async for event in engine.handle(session, "do maggi aur ek doodh"):     # Say(voice, screen) | Show(action, payload)
+        ...
+    await engine.close()
+
+A model only parses the sentence (agent/parser.py). Everything after that is code, and every price, total and stock
+number comes from an MCP tool.
+
+STOPPING HALFWAY (the customer talks over the agent). handle() can be dropped at any point:
+- While parsing, the turn is cancelled. Nothing has happened yet.
+- After that, the turn finishes by itself in the background, so a bill write is never cut in half.
+- If the reply was not heard to the end and the next sentence is the same one (or continues it), the turn starts again from
+  the bill as it was before, so nothing is added twice. Any other sentence builds on what is on the screen.
+- Confirming runs once per bill in its own task; asking again waits for that same task.
+"""
+import asyncio
+import json
+import math
+import re
+import sys
+import time
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
+from agent.parser import Item, Parser, ParseResult, spoken_word  # noqa: E402
+from agent.phrases import Heard, N, P, Rs, Say, compose, short_name  # noqa: E402
+from common.text import norm  # noqa: E402
+
+CALL_TIMEOUT = 10.0  # seconds for one MCP call
+READS = {"search_products", "check_stock", "suggest_alternatives", "get_low_stock", "get_top_seller", "list_products", "get_bill",
+         "find_customer", "get_purchase_history", "get_last_purchased", "get_supplier_for_products", "list_reorder_drafts"}
+SERVERS = dict(zip(["inventory", "billing", "customer_memory", "supplier"], SERVER_FILES))
+
+
+@dataclass(frozen=True)
+class Show:
+    """A screen action. Names and payloads are the contract in docs/VOICE_SPEC.md."""
+    action: str
+    payload: dict
+
+
+Event = Say | Show
+
+
+@dataclass
+class CounterSession:
+    """One customer at the counter."""
+    customer: dict  # {"id", "name", "walk_in": bool}
+    language: str = "hi"
+    bill: dict | None = None  # the open draft, as the billing server returned it
+    usual: list[dict] | None = None  # the customer's usual items; None = not loaded yet
+    visits: list[dict] = field(default_factory=list)
+    trace: list[dict] = field(default_factory=list)  # every MCP call: {server, tool, args, ms, ok, result_preview}
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    tags: dict[int, tuple[str, str | None]] = field(default_factory=dict)  # product_id -> (tag, note)
+    swaps: dict[int, int] = field(default_factory=dict)  # out-of-stock product asked for -> product on the bill
+    last_product: int | None = None  # what "make it two" refers to
+    last_order: dict | None = None  # payload of the last order_confirmed
+    last_parse: ParseResult | None = None
+    last_turn: dict | None = None  # {text, kind, before, heard}: see STOPPING HALFWAY
+
+    @property
+    def walk_in(self) -> bool:
+        return bool(self.customer.get("walk_in")) or self.customer.get("name") == "Walk-in"
+
+    def qtys(self) -> dict[int, int]:
+        return {l["product_id"]: l["qty"] for l in self.bill["lines"]} if self.bill else {}
+
+    def snapshot(self) -> dict:
+        return {"qtys": self.qtys(), "tags": dict(self.tags), "swaps": dict(self.swaps), "last_product": self.last_product}
+
+    def clear_bill(self) -> None:
+        self.bill, self.last_product = None, None
+        self.tags, self.swaps = {}, {}
+
+
+@dataclass
+class _Turn:
+    """Where the events and MCP calls of the running turn go (gather and the confirm task inherit it)."""
+    session: CounterSession
+    emit: Callable[[Event], None]
+    redo: bool = False  # the same sentence again, because its reply was cut off
+
+
+_turn: ContextVar[_Turn | None] = ContextVar("turn", default=None)
+
+
+class ToolFailed(Exception):
+    """An MCP call that the turn cannot go on without returned an error."""
+
+
+# ---------- packs ----------
+
+SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|g|ml|l|pcs)\b", re.I)
+BASE = {"kg": 1000, "l": 1000, "g": 1, "ml": 1, "pcs": 1, "dozen": 12}
+
+
+def packs(qty: float, unit: str | None, name: str) -> tuple[int, N | None]:
+    """How many whole packs of this product the customer's amount means, always rounded up.
+    Returns (packs, pack size) with a size only if they get more than they asked for, so the agent can say so.
+    0.5 kg of "Sugar Loose 1kg" -> (1, 1 kg); 5 kg of a 5 kg bag -> (1, None); 1 dozen of eggs (6 pcs) -> (2, None)."""
+    m = SIZE.search(name)
+    size = float(m[1]) * BASE[m[2].lower()] if m else None
+    by_piece = bool(m) and m[2].lower() == "pcs"
+    if unit is None or size is None or (unit == "dozen") != by_piece:
+        # No measure, or one that says nothing about this pack: a dozen Maggi is 12 packets
+        return max(1, math.ceil(qty * (12 if unit == "dozen" else 1))), None
+    asked = qty * BASE[unit]  # people say "ek kilo doodh", so grams and millilitres count the same
+    count = max(1, math.ceil(asked / size - 1e-9))
+    return count, N(round(float(m[1])), m[2].lower()) if count * size > asked + 1e-9 else None
+
+
+# ---------- MCP connections ----------
+
+class _Server:
+    """One server process. Its connection is opened and closed inside one task of its own, as anyio requires,
+    so it can be restarted from any turn."""
+
+    def __init__(self, name: str):
+        self.name, self.file = name, SERVERS[name]
+        self.session = None
+        self.task: asyncio.Task | None = None
+        self.lock = asyncio.Lock()
+
+    async def start(self) -> None:
+        ready, self.stop = asyncio.get_running_loop().create_future(), asyncio.Event()
+
+        async def run():
+            try:
+                async with connect(self.file) as (_, session):
+                    if not ready.done():
+                        ready.set_result(session)
+                    await self.stop.wait()
+            except BaseException as e:
+                if not ready.done():
+                    ready.set_exception(e if isinstance(e, Exception) else RuntimeError("server start was cancelled"))
+                    return
+                if isinstance(e, asyncio.CancelledError):
+                    raise
+                # Otherwise the process died: call() notices that this task has ended.
+
+        self.task = asyncio.create_task(run(), name=f"mcp-{self.name}")
+        self.session = await ready
+
+    async def close(self) -> None:
+        if self.task:
+            self.stop.set()
+            _, pending = await asyncio.wait({self.task}, timeout=5)
+            for t in pending:
+                t.cancel()
+            self.task = None
+        self.session = None
+
+    async def restart(self, dead_session) -> None:
+        async with self.lock:
+            if self.session is dead_session:  # not already restarted by another call
+                await self.close()
+                await self.start()
+
+    async def call(self, tool: str, args: dict):
+        """The tool result. Raises ConnectionError if the process is gone or does not answer."""
+        if self.session is None or self.task is None or self.task.done():
+            raise ConnectionError(f"{self.name} server is not running")
+        call = asyncio.ensure_future(self.session.call_tool(tool, args))
+        try:
+            # A call into a dead process may never return, so also watch the connection itself
+            await asyncio.wait({call, self.task}, timeout=CALL_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
+            if call.done():
+                return call.result()
+            raise ConnectionError(f"{self.name} server {'stopped' if self.task.done() else 'did not answer'}")
+        except ConnectionError:
+            raise
+        except Exception as e:  # McpError "Connection closed", a closed pipe...
+            raise ConnectionError(f"{self.name} server: {type(e).__name__}: {e}") from e
+        finally:
+            if not call.done():
+                call.cancel()
+
+
+class StoreEngine:
+    """One per app. start() and close() must run in the same task."""
+
+    def __init__(self, parser=None):
+        self.parser = parser or Parser()
+        self.servers = {name: _Server(name) for name in SERVERS}
+        self.products: dict[int, dict] = {}  # id -> {name, category, spoken_hi}; names only, never prices or stock
+        self._confirms: dict[int, asyncio.Task] = {}
+        self._stock_lock = asyncio.Lock()  # one confirm at a time checks and takes stock
+        self._tasks: set[asyncio.Task] = set()  # turns still finishing
+
+    async def __aenter__(self):
+        await self.start()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.close()
+
+    async def start(self) -> None:
+        try:
+            await asyncio.gather(*(s.start() for s in self.servers.values()))
+            listed = (await self._need("inventory", "list_products", {}))["products"]
+        except BaseException:
+            await self.close()
+            raise
+        self.products = {p["product_id"]: p for p in listed}
+
+    async def close(self) -> None:
+        running = {t for t in {*self._tasks, *self._confirms.values()} if not t.done()}
+        if running:
+            _, pending = await asyncio.wait(running, timeout=CALL_TIMEOUT)  # let a confirm finish
+            for t in pending:
+                t.cancel()
+        await asyncio.gather(*(s.close() for s in self.servers.values()))
+
+    async def call(self, server: str, tool: str, args: dict) -> dict:
+        """One MCP call, timed and traced. Returns the tool's dict, or {"error": ...}; it does not raise.
+        A dead server is restarted once. Then a read is tried again; a write is not, because it may have happened."""
+        t0, conn = time.perf_counter(), self.servers[server]
+        used = conn.session
+        try:
+            try:
+                res = await conn.call(tool, args)
+            except ConnectionError:
+                await conn.restart(used)
+                if tool not in READS:
+                    raise
+                res = await conn.call(tool, args)
+            text = result_text(res)
+            out = {"error": text[:300]} if res.isError else json.loads(text)
+        except Exception as e:  # noqa: BLE001
+            out = {"error": f"{type(e).__name__}: {e}"[:300]}
+        ms, ok = round((time.perf_counter() - t0) * 1000), "error" not in out
+        if turn := _turn.get():
+            turn.session.trace.append({"server": server, "tool": tool, "args": args, "ms": ms, "ok": ok,
+                                       "result_preview": json.dumps(out, ensure_ascii=False)[:300]})
+            turn.emit(Show("tool_called", {"server": server, "tool": tool, "ms": ms, "ok": ok}))
+        return out
+
+    async def _need(self, server: str, tool: str, args: dict) -> dict:
+        out = await self.call(server, tool, args)
+        if "error" in out:
+            raise ToolFailed(f"{tool}: {out['error']}")
+        return out
+
+    # ---------- one turn ----------
+
+    async def handle(self, session: CounterSession, text: str):
+        """Yields Say and Show in order. Every turn has at least one Say."""
+        events: asyncio.Queue = asyncio.Queue()
+        state = {"parsing": True, "turn": None}
+        task = asyncio.create_task(self._run(session, text, events, state))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        try:
+            while (event := await events.get()) is not None:
+                yield event
+            if state["turn"]:
+                state["turn"]["heard"] = True
+        finally:
+            if state["parsing"]:
+                task.cancel()
+
+    async def _run(self, session: CounterSession, text: str, events: asyncio.Queue, state: dict) -> None:
+        said = False
+
+        def emit(event: Event) -> None:
+            nonlocal said
+            said = said or isinstance(event, Say)
+            events.put_nowait(event)
+
+        try:
+            async with session.lock:  # turns never overlap
+                names = [l["name"] for l in session.bill["lines"]] if session.bill else []
+                parsed = await self.parser.parse(text, names)
+                state["parsing"] = False  # from here on the turn finishes even if nobody listens
+                session.last_parse = parsed
+                kind = "order" if parsed.turn.intent == "change" else parsed.turn.intent
+                redo = self._is_repeat(session, text, kind)
+                before = session.last_turn["before"] if redo else session.snapshot()
+                session.last_turn = state["turn"] = {"text": text, "kind": kind, "before": before, "heard": False}
+                _turn.set(_Turn(session, emit, redo))
+                try:
+                    await self._act(session, text, parsed.turn, before, redo, emit)
+                except Exception as e:  # noqa: BLE001  a failed turn still answers
+                    session.trace.append({"server": "engine", "tool": "turn", "args": {"text": text}, "ms": 0, "ok": False,
+                                          "result_preview": f"{type(e).__name__}: {e}"[:300]})
+                    emit(compose(session.language, [], "error"))
+                if not said:
+                    emit(compose(session.language, [], "other"))
+        except Exception:  # noqa: BLE001  the parser itself broke
+            emit(compose(session.language, [], "error"))
+        finally:
+            events.put_nowait(None)
+
+    @staticmethod
+    def _is_repeat(session: CounterSession, text: str, kind: str) -> bool:
+        """kind matters: "haan" cut off and then "haan, ek aur doodh" is a new order, not the confirm again."""
+        last = session.last_turn
+        if not last or last["heard"] or last["kind"] != kind:
+            return False
+        old, new = norm(last["text"]).split(), norm(text).split()
+        return bool(old) and new[: len(old)] == old
+
+    async def _act(self, s: CounterSession, text: str, turn, before: dict, redo: bool, emit) -> None:
+        if turn.intent not in ("confirm", "cancel"):  # "ok" says nothing about the language
+            s.language = turn.lang
+        half_done = s.bill is not None and s.bill["status"] == "confirmed"  # a confirm stopped by an error: finish it first
+        if turn.intent == "confirm" or (half_done and turn.intent in ("order", "change", "cancel")):
+            await self._confirm_turn(s, redo, emit)
+        elif turn.intent in ("order", "change") and turn.items:
+            await self._order(s, text, turn.items, before, emit)
+        elif turn.intent == "cancel":
+            had_bill = s.bill is not None or (redo and bool(before["qtys"]))
+            await self._cancel(s, emit)
+            emit(compose(s.language, [], "cancelled" if had_bill else "no_bill"))
+        elif turn.intent == "store":
+            emit(compose(s.language, [], "store_soon"))
+        elif s.bill:
+            emit(compose(s.language, [], ("other_open", {"total": Rs(s.bill["total"])})))
+        else:
+            emit(compose(s.language, [], "greeting" if turn.intent == "greeting" else "other"))
+
+    # ---------- orders and changes ----------
+
+    async def _load_history(self, s: CounterSession) -> None:
+        if s.usual is not None:
+            return
+        if s.walk_in or not s.customer.get("id"):  # walk-ins share one customer row: its history is nobody's
+            s.usual = []
+            return
+        h = await self.call("customer_memory", "get_purchase_history", {"customer_id": s.customer["id"], "limit": 50})
+        if "error" not in h:
+            s.usual, s.visits = h["usual_items"], h["visits"]
+
+    def _product(self, product_id: int, name: str = "") -> dict:
+        return self.products.get(product_id) or {"product_id": product_id, "name": name, "spoken_hi": None}
+
+    async def _order(self, s: CounterSession, text: str, items: list[Item], before: dict, emit) -> None:
+        """Adds, removals and new quantities in one go: work out the new list, save it, then speak."""
+        await self._load_history(s)
+        s.tags, s.swaps, s.last_product = dict(before["tags"]), dict(before["swaps"]), before["last_product"]
+        target: dict[int, int] = dict(before["qtys"])
+        changing = bool(target)
+        notes: list[tuple[str, dict]] = []
+        ask = None  # a question that replaces "shall I confirm?"
+
+        items, no_usual = self._expand(s, items)
+        found = await asyncio.gather(*(self._find(s, i, target) for i in items))
+        for item, f in zip(items, found):
+            if f.get("ask"):
+                ask = "which_item"
+                continue
+            heard = Heard(item.say, spoken_word(item.say, text))
+            if f["product_id"] is None:
+                notes.append(("not_on_bill" if item.action == "remove" else "not_sold", {"a": heard}))
+                continue
+            pid = f["product_id"]
+            product = self._product(pid, f.get("name", ""))
+            if item.action == "remove" or (item.action == "set" and item.qty == 0):
+                if pid not in target:
+                    notes.append(("not_on_bill", {"a": P(product)}))
+                    continue
+                keep = target[pid] - math.ceil(item.qty) if item.qty else 0
+                if keep > 0:
+                    target[pid] = keep
+                    notes.append(("set", {"a": P(product), "n": N(keep)}))
+                else:
+                    del target[pid]
+                    s.tags.pop(pid, None)
+                    notes.append(("removed", {"a": P(product)}))
+                emit(Show("item_focus", {"product_id": pid, "state": "removed"}))
+                s.last_product = pid if pid in target else None
+                continue
+            if f.get("gone"):  # out of stock and nothing to replace it
+                notes.append(("no_stock", {"a": P(product)}))
+                emit(Show("item_focus", {"product_id": pid, "state": "out_of_stock"}))
+                continue
+            count, size = packs(item.qty, item.unit, product["name"])
+            if size:
+                notes.append(("pack", {"a": P(product), "size": size}))
+            if f.get("no_record"):
+                notes.append(("no_record", {"b": P(product)}))
+            if old := f.get("instead_of"):
+                notes.append(("swap", {"a": P(old), "b": P(product)}))
+                s.swaps[old["product_id"]] = pid
+                s.tags[pid] = ("substitute", f"{short_name(old['name'])} ki jagah")
+                emit(Show("item_swapped", {"from_id": old["product_id"], "from_name": old["name"],
+                                           "to_id": pid, "to_name": product["name"]}))
+            else:
+                if f.get("tag") and pid not in target:
+                    s.tags[pid] = (f["tag"], {"last_time": "pichli baar wala", "usual": "aapka usual"}[f["tag"]])
+                emit(Show("item_focus", {"product_id": pid, "state": "added" if changing else "found"}))
+            if item.action == "set" and pid in target:
+                notes.append(("set", {"a": P(product), "n": N(count)}))
+            target[pid] = count if item.action == "set" else target.get(pid, 0) + count
+            s.last_product = pid
+
+        limited = await self._save(s, target, emit)
+        given = {a["product_id"]: a["given"] for a in limited}
+        notes = [n for n in notes if not (n[0] == "set" and given.get(n[1]["a"].product["product_id"]) is not None)]
+        notes += self._limit_notes(limited)
+        if s.bill:
+            ending = ask or ("total_ask", {"total": Rs(s.bill["total"])})
+        else:
+            ending = ask or ("no_usual" if no_usual and not notes else "bill_empty" if changing else
+                             "no_bill" if notes and notes[0][0] == "not_on_bill" else "anything_else" if notes else "other")
+        if ending == "no_bill":
+            notes = []  # "nothing is open" already says it
+        emit(compose(s.language, notes, ending))
+
+    def _limit_notes(self, limited: list[dict]) -> list[tuple[str, dict]]:
+        out = []
+        for a in limited:
+            product = P(self._product(a["product_id"], a["name"]))
+            out.append(("limited", {"a": product, "n": N(a["given"])}) if a["given"] else ("no_stock", {"a": product}))
+        return out
+
+    def _expand(self, s: CounterSession, items: list[Item]) -> tuple[list[Item], bool]:
+        """"usual de do" / "same as last time" with no item: one item per remembered product.
+        Returns (items, True if there was nothing to remember)."""
+        out, nothing = [], False
+        for i in items:
+            if i.say or not i.ref or i.action == "remove":
+                out.append(i)
+                continue
+            last = s.visits[0]["items"] if s.visits else []
+            if i.ref == "last_time":
+                remembered = [(x["name"], x["qty"]) for x in last]
+            else:
+                latest = {x["product_id"]: x["qty"] for v in reversed(s.visits) for x in v["items"]}
+                remembered = [(u["name"], latest.get(u["product_id"], 1)) for u in s.usual or []]
+            nothing = nothing or not remembered
+            out += [Item(say=norm(name), qty=qty, ref=i.ref) for name, qty in remembered]
+        return out, nothing
+
+    async def _find(self, s: CounterSession, item: Item, on_bill: dict[int, int]) -> dict:
+        """Which product an item means. Returns {product_id, name} (None = not sold here, or not on the bill) plus
+        instead_of (the out-of-stock product it replaces), gone, no_record, tag or ask."""
+        if not item.say:  # "make it two"
+            pid = s.last_product if s.last_product in on_bill else next(iter(on_bill)) if len(on_bill) == 1 else None
+            return {"product_id": pid, "ask": pid is None}
+        history = item.ref == "last_time" and bool(s.customer.get("id"))
+        search, last = await asyncio.gather(
+            self._need("inventory", "search_products", {"query": item.say, "limit": 10}),
+            self.call("customer_memory", "get_last_purchased", {"customer_id": s.customer["id"], "category": item.say})
+            if history else asyncio.sleep(0, {}),
+        )
+        matches = search["matches"]
+        best = [m for m in matches if m["score"] == matches[0]["score"]] if matches else []  # a tie = a generic word
+
+        if item.action != "add" or (on_bill and not item.ref):  # first look at what is already on the bill
+            for group in (best, matches) if item.action == "remove" else (best,):
+                ids = [s.swaps.get(m["product_id"], m["product_id"]) if m["product_id"] not in on_bill else m["product_id"] for m in group]
+                here = [pid for pid in on_bill if pid in ids]
+                if here:
+                    return {"product_id": here[-1]}  # the latest one, if there are several
+            if item.action == "remove":
+                return {"product_id": None}
+
+        pick, out = None, {}
+        if item.ref == "last_time" and len(best) != 1:  # one clear match = they named the product
+            if last.get("found") and not s.walk_in:
+                pid = last["product_id"]
+                stock = (await self._need("inventory", "check_stock", {"product_ids": [pid]}))["items"][0]["stock"]
+                pick, out = {"product_id": pid, "name": last["name"], "stock": stock}, {"tag": "last_time"}
+            elif category := last.get("category") or (best[0]["category"] if best else None):
+                top = await self._need("inventory", "get_top_seller", {"category": category})
+                if top["found"]:
+                    return {"product_id": top["product_id"], "name": top["name"], "no_record": True}
+        if pick is None:
+            if not best:
+                return {"product_id": None}
+            pick = self._choose(s, best, item)
+            if item.ref == "last_time" and any(x["product_id"] == pick["product_id"] for v in s.visits for x in v["items"]):
+                out = {"tag": "last_time"}
+            elif any(u["product_id"] == pick["product_id"] for u in s.usual or []):
+                out = {"tag": "usual"}
+        if pick["stock"] > 0:
+            return {"product_id": pick["product_id"], "name": pick["name"], **out}
+
+        alternatives = (await self._need("inventory", "suggest_alternatives", {"product_id": pick["product_id"]}))["alternatives"]
+        if not alternatives:
+            return {"product_id": pick["product_id"], "name": pick["name"], "gone": True}
+        old = {**self._product(pick["product_id"], pick["name"]), "product_id": pick["product_id"]}
+        return {"product_id": alternatives[0]["product_id"], "name": alternatives[0]["name"], "instead_of": old}
+
+    def _choose(self, s: CounterSession, tied: list[dict], item: Item) -> dict:
+        """Among products that fit the words equally well ("doodh"): the one this customer buys most often, even if it is
+        out of stock. Otherwise one in stock, the pack size that fits the amount best, then the server's order."""
+        visits = {m["product_id"]: sum(any(x["product_id"] == m["product_id"] for x in v["items"]) for v in s.visits) for m in tied}
+        usual = max(tied, key=lambda m: visits[m["product_id"]])
+        if visits[usual["product_id"]]:
+            return usual
+
+        def fit(m):
+            count, too_big = packs(item.qty, item.unit, m["name"])
+            return m["stock"] <= 0, too_big is not None, count
+
+        return min(tied, key=fit)
+
+    # ---------- the bill ----------
+
+    def view(self, s: CounterSession) -> dict | None:
+        """The open bill in the shape the page expects."""
+        return self._view(s, s.bill) if s.bill else None
+
+    def _view(self, s: CounterSession, bill: dict) -> dict:
+        lines = []
+        for l in bill["lines"]:
+            tag, note = s.tags.get(l["product_id"], (None, None))
+            lines.append({**{k: l[k] for k in ("product_id", "name", "qty", "unit_price", "line_total")}, "tag": tag, "note": note})
+        return {"bill_id": bill["bill_id"], "status": bill["status"], "customer_name": s.customer.get("name"),
+                "total": bill["total"], "lines": lines}
+
+    async def _save(self, s: CounterSession, target: dict[int, int], emit, recheck: bool = False) -> list[dict]:
+        """Make the open bill equal to target. Never leaves a second draft. Returns what stock limits changed.
+        recheck=True saves the same quantities again, so the billing server limits them to the stock there is now."""
+        if not target:
+            if s.bill:
+                await self._cancel(s, emit)
+            return []
+        if target == s.qtys() and not recheck:
+            emit(Show("bill_updated", {"bill": self.view(s)}))
+            return []
+        items = [{"product_id": pid, "qty": q} for pid, q in target.items()]
+        if s.bill:
+            out = await self.call("billing", "update_draft_bill", {"bill_id": s.bill["bill_id"], "items": items})
+        else:
+            out = await self.call("billing", "create_draft_bill", {"customer_id": s.customer["id"], "items": items})
+        if "error" in out:
+            if not out.get("adjusted"):
+                raise ToolFailed(out["error"])
+            await self._cancel(s, emit)  # everything on it sold out meanwhile
+            return out["adjusted"]
+        s.bill = out
+        s.tags = {pid: t for pid, t in s.tags.items() if pid in s.qtys()}
+        emit(Show("bill_updated", {"bill": self.view(s)}))
+        return out["adjusted"]
+
+    async def _cancel(self, s: CounterSession, emit) -> None:
+        if s.bill:
+            await self._need("billing", "cancel_draft_bill", {"bill_id": s.bill["bill_id"]})
+        s.clear_bill()
+        emit(Show("bill_updated", {"bill": None}))
+
+    async def resume(self, session: CounterSession, bill_id: int) -> bool:
+        """Put an earlier bill of this customer back on the counter, e.g. after the app restarted. A bill that was confirmed
+        but not finished can be resumed too: the next "haan" does what is missing."""
+        bill = await self.call("billing", "get_bill", {"bill_id": bill_id})
+        if "error" in bill or bill["customer_id"] != session.customer["id"] or not bill["lines"]:
+            return False
+        session.bill = bill
+        return True
+
+    # ---------- confirming ----------
+
+    async def _confirm_turn(self, s: CounterSession, redo: bool, emit) -> None:
+        if not s.bill:
+            if redo and s.last_order:  # it went through, but the customer did not hear the end
+                self._say_confirmed(s, emit)
+            else:
+                emit(compose(s.language, [], "already_confirmed" if s.last_order else "no_bill"))
+            return
+        bill_id = s.bill["bill_id"]
+        done = await self._confirm(bill_id)
+        if done.get("short"):  # someone else bought it meanwhile: fix the bill and ask again
+            limited = await self._save(s, s.qtys(), emit, recheck=True)
+            ending = ("total_ask", {"total": Rs(s.bill["total"])}) if s.bill else "anything_else"
+            emit(compose(s.language, self._limit_notes(limited), ending))
+            return
+        if not done.get("ok"):  # the bill stays open: the next "haan" goes on from here
+            now = await self.call("billing", "get_bill", {"bill_id": bill_id})
+            s.bill = s.bill if "error" in now else now
+            emit(compose(s.language, [], "confirm_failed"))
+            return
+        s.last_order = {"bill": self._view(s, done["bill"]), **{k: done[k] for k in ("stock", "low", "reorders")}}
+        s.clear_bill()
+        s.usual = None  # the history has a new visit
+        self._say_confirmed(s, emit)
+
+    @staticmethod
+    def _say_confirmed(s: CounterSession, emit) -> None:
+        emit(Show("order_confirmed", s.last_order))
+        emit(compose(s.language, [], ("confirmed", {"total": Rs(s.last_order["bill"]["total"])})))
+
+    async def _confirm(self, bill_id: int) -> dict:
+        """One task per bill. A repeated confirm awaits the same task; only a failed one is started again."""
+        task = self._confirms.get(bill_id)
+        if task is None or (task.done() and (task.cancelled() or task.exception() or not task.result().get("ok"))):
+            task = self._confirms[bill_id] = asyncio.create_task(self._run_confirm(bill_id))
+        return await asyncio.shield(task)
+
+    async def _run_confirm(self, bill_id: int) -> dict:
+        """Every step happens once per bill on the server side, so running this again finishes what is missing.
+        Returns {ok, bill, stock, low, reorders}, {short: true} or {error}."""
+        try:
+            async with self._stock_lock:
+                bill = await self._need("billing", "get_bill", {"bill_id": bill_id})
+                if bill["status"] == "draft":
+                    ids = [l["product_id"] for l in bill["lines"]]
+                    stock = {i["product_id"]: i["stock"] for i in
+                             (await self._need("inventory", "check_stock", {"product_ids": ids}))["items"]}
+                    if any(l["qty"] > stock.get(l["product_id"], 0) for l in bill["lines"]):
+                        return {"short": True}
+                bill = await self._need("billing", "confirm_bill", {"bill_id": bill_id})
+                items = bill["items"]
+                taken = await self._need("inventory", "deduct_stock", {
+                    "bill_id": bill_id, "items": [{"product_id": i["product_id"], "qty": i["qty"]} for i in items]})
+            await self._need("customer_memory", "record_purchase",
+                             {"customer_id": bill["customer_id"], "bill_id": bill_id, "items": items})
+            sold = {i["product_id"] for i in items}
+            low = [r for r in (await self._need("inventory", "get_low_stock", {}))["items"]
+                   if r["product_id"] in sold or r["stock"] == 0]
+            drafts = []
+            if low:
+                drafts = (await self._need("supplier", "draft_reorder_message",
+                                           {"bill_id": bill_id, "product_ids": [r["product_id"] for r in low]}))["drafts"]
+            return {"ok": True, "bill": bill, "stock": taken["updated"], "low": low, "reorders": drafts}
+        except ToolFailed as e:
+            return {"error": str(e)}
+
+    # ---------- buttons on the page: no model, no parsing ----------
+
+    async def _button(self, s: CounterSession, bill_id: int, work) -> list[Event]:
+        events: list[Event] = []
+
+        async def run():
+            async with s.lock:
+                _turn.set(_Turn(s, events.append))
+                if not s.bill or s.bill["bill_id"] != bill_id:  # an old page: just show it the current bill
+                    events.append(Show("bill_updated", {"bill": self.view(s)}))
+                    return
+                s.last_turn = None  # the customer saw the bill and changed it: nothing to redo
+                try:
+                    await work(events.append)
+                except ToolFailed:
+                    events.append(Show("bill_updated", {"bill": self.view(s)}))
+                    events.append(compose(s.language, [], "error"))
+
+        task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        await asyncio.shield(task)
+        return events
+
+    async def set_qty(self, session: CounterSession, bill_id: int, product_id: int, qty: int) -> list[Event]:
+        """Returns the events to show; a Say only if stock limited the quantity or the change failed."""
+        async def work(emit):
+            target = session.qtys()
+            if product_id in target:
+                if qty > 0:
+                    target[product_id] = qty
+                    session.last_product = product_id
+                else:
+                    del target[product_id]
+            limited = await self._save(session, target, emit)
+            if limited:
+                ending = ("total_ask", {"total": Rs(session.bill["total"])}) if session.bill else "bill_empty"
+                emit(compose(session.language, self._limit_notes(limited), ending))
+
+        return await self._button(session, bill_id, work)
+
+    async def remove_item(self, session: CounterSession, bill_id: int, product_id: int) -> list[Event]:
+        return await self.set_qty(session, bill_id, product_id, 0)
+
+    async def cancel_bill(self, session: CounterSession, bill_id: int) -> list[Event]:
+        return await self._button(session, bill_id, lambda emit: self._cancel(session, emit))
