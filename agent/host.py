@@ -42,7 +42,8 @@ PREVIEW = 300
 # Tools sent to the LLM (free-tier token budgets are tight). The registry still holds every server tool.
 HIDDEN_TOOLS = {"customer_memory__find_customer", "customer_memory__create_customer", "customer_memory__get_customer", "inventory__check_stock",
                 "supplier__get_supplier_for_products", "supplier__list_reorder_drafts",
-                "inventory__get_top_seller", "inventory__list_products", "billing__cancel_draft_bill"}
+                "inventory__get_top_seller", "inventory__list_products", "inventory__list_catalog",
+                "customer_memory__list_customers", "billing__cancel_draft_bill"}
 
 CONFIRM_RE = re.compile(r"\b(haan|haa|ha|han|ok|okay|theek hai|thik hai|confirm|kar do|kardo|yes|chalega|done)\b", re.I)
 # A "confirm" word plus one of these is a change, not a confirmation ("ok, ek aur doodh", "haan par biscuit hata do").

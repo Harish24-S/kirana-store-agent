@@ -18,6 +18,8 @@ STOPPING HALFWAY (the customer talks over the agent). handle() can be dropped at
 - Confirming runs once per bill in its own task; asking again waits for that same task.
 - With session.on_show set (the voice brain does this), every Show goes straight to that callback, also after the turn was
   cut off, and handle() yields only Say. So the page always ends up with what really happened.
+- handle(..., copy=True) yields the Shows as well, even if on_show is set. Typing uses it, so it works while a call is open
+  or was cut off without a goodbye. The page may then get a Show twice, which is safe.
 """
 import asyncio
 import json
@@ -28,6 +30,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,13 +38,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
 from agent.parser import Item, Parser, ParseResult, _number, _tokens, romanise, spoken_word, without_chatter  # noqa: E402
-from agent.phrases import Heard, N, P, Rs, Say, compose, short_name  # noqa: E402
+from agent.phrases import Heard, N, Name, P, Rs, Say, compose, short_name  # noqa: E402
 from common.text import norm  # noqa: E402
 
 log = logging.getLogger(__name__)
-MAX_SESSIONS = 200  # remembered for switching between voice and typing; the oldest is forgotten first
+MAX_SESSIONS = 200  # remembered for switching between voice and typing; the one unused for longest is forgotten first
+SESSION_TTL = 30 * 60  # seconds without a sentence or a tap until a session is forgotten
 CALL_TIMEOUT = 10.0  # seconds for one MCP call
-READS = {"search_products", "check_stock", "suggest_alternatives", "get_low_stock", "get_top_seller", "list_products", "get_bill",
+READS = {"search_products", "check_stock", "suggest_alternatives", "get_low_stock", "get_top_seller", "list_products", "list_catalog",
+         "get_bill", "list_customers",
          "find_customer", "get_customer", "get_purchase_history", "get_last_purchased", "get_supplier_for_products", "list_reorder_drafts"}
 SERVERS = dict(zip(["inventory", "billing", "customer_memory", "supplier"], SERVER_FILES))
 
@@ -77,6 +82,7 @@ class CounterSession:
     last_order: dict | None = None  # payload of the last order_confirmed
     last_parse: ParseResult | None = None
     last_turn: dict | None = None  # {text, kind, before, heard}: see STOPPING HALFWAY
+    last_used: float = field(default_factory=time.monotonic)
 
     @property
     def walk_in(self) -> bool:
@@ -98,10 +104,12 @@ class CounterSession:
         self.tags, self.swaps = {}, {}
 
 
-def _deliver(session: CounterSession, event: Event, otherwise: Callable[[Event], None]) -> None:
-    """A Show goes to session.on_show if there is one; everything else goes the normal way."""
-    if session.on_show is None or not isinstance(event, Show):
+def _deliver(session: CounterSession, event: Event, otherwise: Callable[[Event], None], copy: bool = False) -> None:
+    """A Show goes to session.on_show if there is one; everything else goes the normal way. copy=True: a Show goes both ways."""
+    to_page = session.on_show is not None and isinstance(event, Show)
+    if copy or not to_page:
         otherwise(event)
+    if not to_page:
         return
     try:
         session.on_show(event)
@@ -252,6 +260,9 @@ class StoreEngine:
         self._confirms: dict[int, asyncio.Task] = {}
         self._stock_lock = asyncio.Lock()  # one confirm at a time checks and takes stock
         self._tasks: set[asyncio.Task] = set()  # turns still finishing
+        self._working = 0  # turns, taps and reads that use the database now
+        self._quiet = asyncio.Event()  # set when that number drops to 0
+        self._reset_done: asyncio.Event | None = None  # there while the database is being reset
 
     async def __aenter__(self):
         await self.start()
@@ -309,6 +320,10 @@ class StoreEngine:
 
     async def open_session(self, customer_id: int, language: str = "hi") -> CounterSession:
         """A new counter session with the customer's name and history loaded. An unknown id becomes a walk-in."""
+        async with self.working():
+            return await self._open_session(customer_id, language)
+
+    async def _open_session(self, customer_id: int, language: str) -> CounterSession:
         s = CounterSession({"id": None, "name": "Walk-in", "walk_in": True}, language)
         before = _turn.set(_Turn(s, lambda event: None))  # so these calls are in the trace too
         try:
@@ -321,18 +336,80 @@ class StoreEngine:
             await self._load_history(s)
         finally:
             _turn.reset(before)
+        self._forget_old()
         while len(self.sessions) >= MAX_SESSIONS:
-            del self.sessions[next(iter(self.sessions))]
+            del self.sessions[min(self.sessions.values(), key=lambda x: x.last_used).id]
         self.sessions[s.id] = s
         return s
 
+    def _forget_old(self) -> None:
+        oldest = time.monotonic() - SESSION_TTL
+        for s in [s for s in self.sessions.values() if s.last_used < oldest]:
+            del self.sessions[s.id]
+
+    def find_session(self, session_id: str) -> CounterSession | None:
+        """The session with this id, unless it has expired. Looking it up counts as using it."""
+        self._forget_old()
+        if s := self.sessions.get(session_id):
+            s.last_used = time.monotonic()
+        return s
+
+    @staticmethod
+    def greeting(s: CounterSession) -> Say:
+        """The first thing the agent says. An open bill came over from the other mode."""
+        if s.bill:
+            return compose(s.language, [], ("other_open", {"total": Rs(s.bill["total"])}))
+        if s.visits and not s.walk_in:
+            return compose(s.language, [], ("welcome_back", {"name": Name(s.customer)}))
+        return compose(s.language, [], "welcome_new")
+
+    # ---------- resetting the demo while the app runs ----------
+
+    @asynccontextmanager
+    async def working(self):
+        """Around everything that uses the database: waits while it is being reset, and a reset waits for it.
+        Not inside another working() block, because a reset in between would wait for the outer one for ever."""
+        while self._reset_done:
+            await self._reset_done.wait()
+        self._working += 1
+        try:
+            yield
+        finally:
+            self._working -= 1
+            if not self._working:
+                self._quiet.set()
+
+    async def reset(self, reseed: Callable[[], None]) -> None:
+        """Run reseed() (in a thread) while no turn is running, and forget every open bill: bill ids start again, so an old
+        one would point at somebody else's bill. Sessions stay, with their customer."""
+        while self._reset_done:
+            await self._reset_done.wait()
+        self._reset_done = asyncio.Event()
+        try:
+            while self._working:
+                self._quiet.clear()
+                await self._quiet.wait()
+            try:
+                await asyncio.to_thread(reseed)
+            finally:
+                self._confirms.clear()
+                for s in self.sessions.values():
+                    s.clear_bill()
+                    s.usual, s.last_order, s.last_turn = None, None, None
+                    _deliver(s, Show("bill_updated", {"bill": None}), lambda event: None)
+            self.products = {p["product_id"]: p for p in (await self._need("inventory", "list_products", {}))["products"]}
+        finally:
+            self._reset_done.set()
+            self._reset_done = None
+
     # ---------- one turn ----------
 
-    async def handle(self, session: CounterSession, text: str):
-        """Yields Say and Show in order; only Say if session.on_show is set. Every turn has at least one Say."""
+    async def handle(self, session: CounterSession, text: str, copy: bool = False):
+        """Yields Say and Show in order; only Say if session.on_show is set (unless copy). Every turn has at least one Say."""
+        session.last_used = time.monotonic()
         events: asyncio.Queue = asyncio.Queue()
         state = {"parsing": True, "turn": None}
-        task = asyncio.create_task(self._run(session, text, events, state))
+        task = asyncio.create_task(self._run(session, text, events, state, copy))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         try:
@@ -344,16 +421,19 @@ class StoreEngine:
             if state["parsing"]:
                 task.cancel()
 
-    async def _run(self, session: CounterSession, text: str, events: asyncio.Queue, state: dict) -> None:
-        said = False
+    async def _run(self, session: CounterSession, text: str, events: asyncio.Queue, state: dict, copy: bool) -> None:
+        said, tool_ms = False, 0
 
         def emit(event: Event) -> None:
-            nonlocal said
+            nonlocal said, tool_ms
             said = said or isinstance(event, Say)
-            _deliver(session, event, events.put_nowait)
+            if isinstance(event, Show) and event.action == "tool_called":
+                tool_ms += event.payload["ms"]
+            _deliver(session, event, events.put_nowait, copy)
 
         try:
-            async with session.lock:  # turns never overlap
+            async with session.lock, self.working():  # turns never overlap
+                t0 = time.perf_counter()
                 names = [l["name"] for l in session.bill["lines"]] if session.bill else []
                 parsed = await self.parser.parse(text, names)
                 state["parsing"] = False  # from here on the turn finishes even if nobody listens
@@ -374,6 +454,10 @@ class StoreEngine:
                     emit(compose(session.language, [], "error"))
                 if not said:
                     emit(compose(session.language, [], "other"))
+                # Tools that ran side by side are added up, so tool_ms can be more than total_ms. Only the start of the
+                # session id: whoever has all of it can use the session.
+                log.info("turn session=%s intent=%s parse_ms=%d tool_ms=%d total_ms=%d model=%s", session.id[:8], parsed.turn.intent,
+                         parsed.ms, tool_ms, (time.perf_counter() - t0) * 1000, parsed.model or parsed.source)
         except Exception:  # noqa: BLE001  the parser itself broke
             log.exception("parsing failed")
             emit(compose(session.language, [], "error"))
@@ -719,14 +803,15 @@ class StoreEngine:
 
     # ---------- buttons on the page: no model, no parsing ----------
 
-    async def _button(self, s: CounterSession, bill_id: int, work) -> list[Event]:
+    async def _button(self, s: CounterSession, bill_id: int, work, copy: bool) -> list[Event]:
         events: list[Event] = []
+        s.last_used = time.monotonic()
 
         def emit(event: Event) -> None:
-            _deliver(s, event, events.append)
+            _deliver(s, event, events.append, copy)
 
         async def run():
-            async with s.lock:
+            async with s.lock, self.working():
                 _turn.set(_Turn(s, emit))
                 if not s.bill or s.bill["bill_id"] != bill_id:  # an old page: just show it the current bill
                     emit(Show("bill_updated", {"bill": self.view(s)}))
@@ -744,7 +829,7 @@ class StoreEngine:
         await asyncio.shield(task)
         return events
 
-    async def set_qty(self, session: CounterSession, bill_id: int, product_id: int, qty: int) -> list[Event]:
+    async def set_qty(self, session: CounterSession, bill_id: int, product_id: int, qty: int, copy: bool = False) -> list[Event]:
         """Returns the events to show; a Say only if stock limited the quantity or the change failed."""
         async def work(emit):
             target = session.qtys()
@@ -759,10 +844,10 @@ class StoreEngine:
                 ending = ("total_ask", {"total": Rs(session.bill["total"])}) if session.bill else "bill_empty"
                 emit(compose(session.language, self._limit_notes(limited), ending))
 
-        return await self._button(session, bill_id, work)
+        return await self._button(session, bill_id, work, copy)
 
-    async def remove_item(self, session: CounterSession, bill_id: int, product_id: int) -> list[Event]:
-        return await self.set_qty(session, bill_id, product_id, 0)
+    async def remove_item(self, session: CounterSession, bill_id: int, product_id: int, copy: bool = False) -> list[Event]:
+        return await self.set_qty(session, bill_id, product_id, 0, copy)
 
-    async def cancel_bill(self, session: CounterSession, bill_id: int) -> list[Event]:
-        return await self._button(session, bill_id, lambda emit: self._cancel(session, emit))
+    async def cancel_bill(self, session: CounterSession, bill_id: int, copy: bool = False) -> list[Event]:
+        return await self._button(session, bill_id, lambda emit: self._cancel(session, emit), copy)

@@ -28,7 +28,7 @@ from voqalize.sdk.wire import Config, IdleConfig, LateConfig, SttConfig, TtsConf
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.engine import CounterSession, Show, StoreEngine  # noqa: E402
 from agent.parser import ParseResult  # noqa: E402
-from agent.phrases import LATE, Name, Rs, Say, compose  # noqa: E402
+from agent.phrases import LATE, Say, compose  # noqa: E402
 
 DEFAULT_VOICE = "aurivox-1/ananya"
 DEFAULT_HEARING = "audira-multi"  # Hindi and English in one call; "audira" hears only the language the call is in
@@ -110,6 +110,18 @@ class BillCancelled(AppEvent, name="bill_cancelled"):
 EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled)
 
 
+async def apply_tap(engine: StoreEngine, counter: CounterSession, e: AppEvent, copy: bool = False) -> list:
+    """What a tap does, for a call (on_rtvi) and for typing (/api/tap). Returns the engine's events."""
+    match e:
+        case QtySet():
+            return await engine.set_qty(counter, e.bill_id, e.product_id, e.qty, copy)
+        case ItemRemoved():
+            return await engine.remove_item(counter, e.bill_id, e.product_id, copy)
+        case BillCancelled():
+            return await engine.cancel_bill(counter, e.bill_id, copy)
+    return []
+
+
 # ---------- speech ----------
 
 def chunks(text: str) -> list[str]:
@@ -144,7 +156,7 @@ class KiranaBrain(Brain):
         init = session.init or {}
         language = init["lang"] if init.get("lang") in ("hi", "en") else None
         try:
-            known = self.engine.sessions.get(str(init.get("session_id")))
+            known = self.engine.find_session(str(init.get("session_id")))
             if known:
                 self.counter, self.attached = known, True
                 known.language = language or known.language
@@ -165,12 +177,7 @@ class KiranaBrain(Brain):
         s = self.counter
         if s.bill:  # came over from typing
             session.dispatch(BillUpdated(bill=self.engine.view(s)))
-            ending = ("other_open", {"total": Rs(s.bill["total"])})
-        elif s.visits and not s.walk_in:
-            ending = ("welcome_back", {"name": Name(s.customer)})
-        else:
-            ending = "welcome_new"
-        say = compose(s.language, [], ending)
+        say = self.engine.greeting(s)
         session.dispatch(Caption(who="agent", text=say.screen))
         return say.voice
 
@@ -244,16 +251,9 @@ class KiranaBrain(Brain):
     # ---------- the page ----------
 
     async def on_rtvi(self, session, msg) -> None:
-        match EVENTS.parse(msg):
-            case QtySet() as e:
-                events = await self.engine.set_qty(self.counter, e.bill_id, e.product_id, e.qty)
-            case ItemRemoved() as e:
-                events = await self.engine.remove_item(self.counter, e.bill_id, e.product_id)
-            case BillCancelled() as e:
-                events = await self.engine.cancel_bill(self.counter, e.bill_id)
-            case _:
-                return
-        for event in events:  # no speech here, so "only 5 left" is shown
+        if (tapped := EVENTS.parse(msg)) is None:
+            return
+        for event in await apply_tap(self.engine, self.counter, tapped):  # no speech here, so "only 5 left" is shown
             if isinstance(event, Say):
                 session.dispatch(Caption(who="agent", text=event.screen))
 

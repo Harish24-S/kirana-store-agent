@@ -60,7 +60,24 @@ The voice mode will not use the LLM tool loop above. `agent/engine.py` takes one
 2. The engine picks products, swaps what is out of stock, and makes, changes and confirms bills in code, through the MCP servers. Measures are rounded up to whole packs (half a kilo of sugar is one 1 kg pack), and the agent says so.
 3. `agent/phrases.py` holds every reply as a template: Hindi in Devanagari with numbers as words to speak, and Hinglish or English with digits for the screen.
 
-Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left. The API and web page are not built yet.
+Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left. The web page is not built yet.
+
+### Web server
+
+`server/main.py` (FastAPI) is one process for the page, the API and the voice brain. Typing can do everything a call can: both use the same engine and get the same screen actions. If voice fails or is not set up, the site keeps running.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /healthz` | `{ok, voice: connected / off / retrying}` |
+| `GET /api/bootstrap` | customers, products with price and stock, voice on or off |
+| `POST /api/session` `{customer_id, lang}` | a session id and the greeting (`customer_id` 0 = walk-in) |
+| `POST /api/turn` `{session_id, text}` | `{say: {voice, screen}, actions, ms}` |
+| `POST /api/tap` `{session_id, event, payload}` | `{actions}` for `qty_set`, `item_removed`, `bill_cancelled` |
+| `POST /api/voice/start` `{session_id}` | the connect parameters from Voqalize, or `busy`, `voice_off`, `failed` |
+| `GET /api/store/{topic}` | not built yet |
+| `POST /api/reset` | fresh demo data; needs `X-Demo-Key` = `DEMO_KEY` |
+
+`make dev` starts it with reload, `make run` serves on `PORT` (default 8000), `make test` runs the tests, `make reset` reseeds while the server is stopped. On a public host set `HOST=0.0.0.0` and `BEHIND_PROXY=1`, and run one process only.
 
 ### Voice (in progress)
 
@@ -76,6 +93,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 - `get_low_stock`: products at or below reorder level.
 - `get_top_seller`: best-selling in-stock product of a category, for "the one from last time" without a record.
 - `list_products`: names and spoken Hindi names, for speaking and display.
+- `list_catalog`: every product with price and stock, for the web page.
 
 **billing**
 - `create_draft_bill`: draft bill from `[{product_id, qty}]`; prices come from the DB, and quantities are capped at current stock (`adjusted`).
@@ -87,6 +105,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 **customer_memory**
 - `find_customer`: by phone (last digits ok) or fuzzy name.
 - `get_customer`: one customer by id, with the name the Hindi voice says.
+- `list_customers`: everyone's last visit and usual items, without phone numbers, for the web page.
 - `create_customer`: add a walk-in (dedupes on phone).
 - `get_purchase_history`: recent visits, usual items, weekly pattern.
 - `get_last_purchased`: resolve "woh wala X jo pichli baar liya tha".

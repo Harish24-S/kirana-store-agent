@@ -160,6 +160,15 @@ def list_products() -> dict:
 
 
 @mcp.tool()
+def list_catalog() -> dict:
+    """Every product with its price and stock right now, for the page's product list.
+    Returns {"products": [{product_id, name, category, price, stock}]}.
+    """
+    with get_conn() as conn:
+        return {"products": conn.execute("SELECT id AS product_id, name, category, price, stock FROM products ORDER BY id").fetchall()}
+
+
+@mcp.tool()
 def deduct_stock(items: list[LineItem], bill_id: int | None = None) -> dict:
     """Reduce stock after a bill is confirmed. items = [{"product_id": int, "qty": int}].
     Pass the bill_id: stock is then deducted once per bill, and a repeat call returns the first result

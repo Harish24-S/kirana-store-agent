@@ -97,6 +97,22 @@ def get_customer(customer_id: int) -> dict:
 
 
 @mcp.tool()
+def list_customers() -> dict:
+    """Every known customer for the page's customer list, without phone numbers or notes. The shared walk-in is left out.
+    Returns {"customers": [{customer_id, name, visits, last_visit, usual_items}]}: last_visit is a date or null, and
+    usual_items are the names of the products bought on the most visits (at most 3).
+    """
+    with get_conn() as conn:
+        customers = conn.execute("SELECT id, name FROM customers WHERE name != 'Walk-in' ORDER BY id").fetchall()
+    out = []
+    for c in customers:
+        h = get_purchase_history(c["id"], 1000)
+        out.append({"customer_id": c["id"], "name": c["name"], "visits": len(h["visits"]),
+                    "last_visit": h["visits"][0]["date"] if h["visits"] else None, "usual_items": [u["name"] for u in h["usual_items"]]})
+    return {"customers": out}
+
+
+@mcp.tool()
 def create_customer(name: str, phone: str = "") -> dict:
     """Add a new (walk-in) customer. If the phone already belongs to a customer, returns that customer
     instead of creating a duplicate. Returns {created: bool, customer_id, name, phone, notes}.

@@ -11,17 +11,19 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `agent/`, new turn engine: `engine.py` (`StoreEngine`, `CounterSession`, `handle()` yields Say/Show), `parser.py` (words -> JSON: rules, one LLM call, rules again), `phrases.py` (every reply, spoken and on screen), `llm_budget.py` (requests per model per 24 h)
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
 - `agent/`, Streamlit: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
+- `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain. `web/`: only the Vite proxy config so far
 - `app.py`, `dashboard.py`, `ui_common.py`: Streamlit UI
 - `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation
-- Planned, not built: `server/main.py`, `web/`
+- Planned, not built: the page in `web/`
 
 ## Commands
 
 - Install: `uv sync` (Python 3.12)
-- Tests (temp DB, no LLM): `uv run pytest -q`
+- Web server: `make dev` (reload, plus Vite once `web/package.json` exists), `make run` (build the page, then serve on PORT, default 8000)
+- Tests (temp DB, no LLM): `uv run pytest -q` or `make test` (about 4 min; the files can run side by side)
 - MCP smoke test (read-only): `uv run python scripts/smoke_mcp.py`
-- Reset the demo DB: `uv run python scripts/reset_demo.py`
+- Reset the demo DB: `make reset`. While the server runs, only `POST /api/reset` with `X-Demo-Key` (bill ids start again, and the server holds open bills)
 - LLM requests used and left (makes none): `uv run python scripts/budget.py`
 - Parser check with real models (20 requests, 2.5 min; ask first, `--dry-run` is free): `uv run python scripts/parser_eval.py`
 - Voice agent for the Voqalize Playground (real parser, uses quota): `uv run python voice/run_local.py`
@@ -51,6 +53,19 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - A cancelled draft stays in `bills` with no items, so its id is never reused.
 - The engine does not write `missed_demand` rows yet (only Streamlit does).
 
+## Server decisions
+
+- Typing = voice: `/api/turn` returns the customer caption, the engine's Shows and the agent caption, in the order a call sends them (a test compares both). `/api/session` also returns the greeting.
+- Typing calls the engine with `copy=True`: it gets its Shows even while a call, or one that was cut off, still has `on_show`.
+- Sessions live in the engine (`find_session`): 30 min after the last use they expire, max 200, unused for longest goes first.
+- `engine.reset()` waits for running turns, holds new ones, reseeds, and clears every open bill. Whatever else uses the DB goes inside `engine.working()`, never nested.
+- Prices, stock and customers for the page come from the MCP tools `list_catalog` and `list_customers` (no phones or notes; hidden from the Streamlit LLM). `order_confirmed` does carry the supplier's phone and WhatsApp link, in both modes.
+- Voice status is read from the SDK's own log lines, because `serve()` does not tell. A test runs the real `serve()` against a local WebSocket server, so an SDK update that changes them fails it.
+- `/api/voice/start`: voice not connected = `voice_off`. Voqalize documents no error code for the one-call limit, so `refusal()` guesses `busy` from 429, the words, or any 402/403/409 while a call is open here. Not seen live yet.
+- loguru runs with `diagnose=False`, or tracebacks would print the key.
+- Run one process only. `BEHIND_PROXY` = number of proxies; the address is taken from the end of X-Forwarded-For.
+- Errors: `{error, message}`, all in `MESSAGES`. Env: HOST, PORT, DEMO_KEY, RESET_ON_START, BEHIND_PROXY.
+
 ## Voice decisions
 
 - A brain may speak only in `greet`, `on_user_message` and `on_user_idle`. Taps (`on_rtvi`) are silent: what the engine would say becomes a caption.
@@ -79,5 +94,5 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: owner's hearing patch applied: sound matching in any Indian script, and `STT_MODEL`. The owner runs `audira`.
 - 2027-01-02: fifth live call (`audira`, PARSER_MODE=rules): `audira`, chatter and eggs in pieces all worked, with matching by sound switched on, and the order was confirmed. Every word came in its normal spelling, so the sound fallback itself was not needed; only tests have used it. "हाँ कर दो" was heard as "हाँ कर दो दो" and made the milk 2; it now confirms (`quick_parse`).
 - Not tried live yet: English, silence (idle), PARSER_MODE=auto.
-- FastAPI, uvicorn and httpx are installed but not used yet.
-- Next: the API and web page (none started), then real answers for the store topics (now "coming soon").
+- 2027-01-02: web server built and tested. Curl run with the real model: demo order 579 ms (538 of it gpt-oss-20b), confirm 25 ms, voice connected. 25 requests used. Not tried: a call started through `/api/voice/start`, and what Voqalize answers when a call is already on.
+- Next: the web page, then real answers for the store topics (now "coming soon").
