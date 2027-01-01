@@ -160,6 +160,7 @@ class KiranaBrain(Brain):
             if known:
                 self.counter, self.attached = known, True
                 known.language = language or known.language
+                known.offer = []  # the greeting asks about the bill: "haan" is the answer to that
             else:
                 self.counter = await self.engine.open_session(_customer_id(init), language or "hi")
         except Exception:  # an error here would end the call
@@ -224,6 +225,8 @@ class KiranaBrain(Brain):
 
     async def on_user_idle(self, session, idle):
         if idle.level == 1:
+            if self.counter.bill:
+                self.counter.offer = []  # the line below asks to confirm, so "haan" means the bill again
             async for speech in self._speak(session, compose(self.counter.language, [], "idle_open" if self.counter.bill else "idle")):
                 yield speech
             return

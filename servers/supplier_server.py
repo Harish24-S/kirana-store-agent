@@ -5,7 +5,6 @@ Run (stdio):   uv run python servers/supplier_server.py
 Inspect:       uv run mcp dev servers/supplier_server.py
 """
 import os
-import re
 import sys
 from pathlib import Path
 from urllib.parse import quote
@@ -18,11 +17,6 @@ from common.db import get_conn, init_schema, run_effect  # noqa: E402
 mcp = FastMCP("supplier")
 
 SHOP_SIGNATURE = os.getenv("SHOP_SIGNATURE", "Kirana Saathi, Shop #4")
-
-
-def _wa_phone(phone: str | None) -> str:
-    digits = re.sub(r"\D", "", phone or "")
-    return "91" + digits if len(digits) == 10 else digits  # wa.me wants country code, digits only
 
 
 def _greeting_name(supplier_name: str) -> str:
@@ -80,10 +74,11 @@ def _message(supplier: str, products: list[dict]) -> str:
 def draft_reorder_message(product_ids: list[int], bill_id: int | None = None) -> dict:
     """Draft one polite Hinglish WhatsApp reorder message per supplier for the given products
     (quantity = each product's reorder_qty), and save each draft. Does NOT send anything:
-    the shopkeeper reviews it and taps wa_link to send it themselves.
+    the shopkeeper reviews it, taps wa_link and picks the supplier in WhatsApp. The result goes to
+    the customer's page, so it has no phone number.
     Pass the bill_id when a confirmed bill caused the reorder: it is then drafted once per bill, and a repeat call
     returns the first result with "repeated": true.
-    Returns {"drafts": [{draft_id, supplier, phone, message, wa_link}], "not_found": [ids],
+    Returns {"drafts": [{draft_id, supplier, message, wa_link}], "not_found": [ids],
     "no_supplier": [products]}.
     """
     def work(conn) -> dict:
@@ -96,9 +91,8 @@ def draft_reorder_message(product_ids: list[int], bill_id: int | None = None) ->
             drafts.append({
                 "draft_id": cur.lastrowid,
                 "supplier": grp["supplier"],
-                "phone": grp["phone"],
                 "message": msg,
-                "wa_link": f"https://wa.me/{_wa_phone(grp['phone'])}?text={quote(msg, safe='')}",
+                "wa_link": f"https://wa.me/?text={quote(msg, safe='')}",
             })
         return {"drafts": drafts, "not_found": g["not_found"], "no_supplier": g["no_supplier"]}
 

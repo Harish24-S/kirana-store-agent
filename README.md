@@ -57,6 +57,7 @@ sequenceDiagram
 The voice mode will not use the LLM tool loop above. `agent/engine.py` takes one sentence and returns speech and screen actions:
 
 1. `agent/parser.py` turns the sentence into JSON (intent, items, quantities). Pure "haan" or "cancel" needs no LLM, everything else one call, and rules take over if no model answers.
+   Questions about a product ("Maggi hai kya?", "how much is the bread?") need no LLM either: the agent answers with price and stock and offers it, and "haan" adds it.
 2. The engine picks products, swaps what is out of stock, and makes, changes and confirms bills in code, through the MCP servers. Measures are rounded up to whole packs (half a kilo of sugar is one 1 kg pack), and the agent says so.
 3. `agent/phrases.py` holds every reply as a template: Hindi in Devanagari with numbers as words to speak, and Hinglish or English with digits for the screen.
 
@@ -113,7 +114,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 **supplier**
 - `get_supplier_for_products`: group products by supplier.
-- `draft_reorder_message`: one Hinglish WhatsApp draft per supplier + `wa.me` link (never sends).
+- `draft_reorder_message`: one Hinglish WhatsApp draft per supplier + `wa.me` link without a number (never sends).
 - `list_reorder_drafts`: recent saved drafts.
 
 ## Setup
@@ -154,7 +155,7 @@ Click **Reset demo data** in the sidebar to start over.
 ## Assumptions
 
 - The customer picked in the sidebar stands in for the customer's WhatsApp number (in production the number would identify them).
-- Supplier messages are **drafted, never sent**: the owner taps the `wa.me` link to send.
+- Supplier messages are **drafted, never sent**: the owner taps the `wa.me` link, picks the supplier and sends.
 - Prices are tax-inclusive MRP; no GST breakup.
 - All products, customers, suppliers and purchase history are seeded demo data (`scripts/seed.py`).
 - Walk-ins share one "Walk-in" customer record and get no personalised memory.

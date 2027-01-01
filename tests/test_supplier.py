@@ -49,7 +49,8 @@ def test_draft_reorder_message_and_link():
     assert "Sugar Loose 1kg – 50 kg" in drafts["Jain Traders"]["message"]
 
     link = urlparse(gupta["wa_link"])
-    assert link.netloc == "wa.me" and link.path == "/919811023456"
+    assert link.netloc == "wa.me" and link.path == "/"
+    assert set(gupta) == {"draft_id", "supplier", "message", "wa_link"} and "98110" not in str(res)
     assert parse_qs(link.query)["text"][0] == gupta["message"]
 
 

@@ -122,7 +122,7 @@ def test_store_topics(text, topic):
     assert (t.intent, t.store_topic) == ("store", topic)
 
 
-@pytest.mark.parametrize("text,intent", [("namaste bhaiya", "greeting"), ("नमस्ते", "greeting"), ("doodh kitne ka hai", "other"),
+@pytest.mark.parametrize("text,intent", [("namaste bhaiya", "greeting"), ("नमस्ते", "greeting"), ("doodh kitne ka hai", "ask"),
                                          ("kal mausam bahut accha tha yaar", "other"), ("", "other")])
 def test_greeting_and_other(text, intent):
     assert P.rule_parse(text).intent == intent

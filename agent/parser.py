@@ -2,7 +2,8 @@
 
     result = await Parser().parse("do maggi aur ek doodh", bill_items=[])      # -> ParseResult, result.turn = Turn
 
-Step A  rules, no LLM: a sentence made only of confirm / cancel / filler / greeting words.
+Step A  rules, no LLM: a sentence made only of confirm / cancel / filler / greeting words, or that only asks about one or two
+        products ("colgate hai?", "maggi kitne ki hai"; see ask_items).
 Step B  one LLM call (PARSER_MODELS in order, then the Gemini fallback), with a cache and a daily budget.
 Step C  rules for everything, when no model answered or PARSER_MODE=rules.
 
@@ -15,6 +16,9 @@ For a quantity with no product ("haan, do kar do"), `say` is empty: the engine a
 CHATTER. Speech has no commas: "नहीं नहीं एक और मैगी" is one run of words. Step C takes chatter out first and cuts the sentence
 at verbs and at "nahi" (_clauses). "nahi" after an item drops it ("maggi nahi, bread de do"); before a number it corrects what
 was said ("nahi nahi, teen maggi" = make it 3). without_chatter() is the engine's guard for items a model returns.
+
+OFFERS. After "Haan, Maggi hai, ₹14. Kitne doon?" the engine reads the next sentence with offer_answer() first: "haan" is then
+yes to the offer, not to the bill.
 """
 import asyncio
 import hashlib
@@ -63,7 +67,7 @@ class Item(BaseModel):
 
 
 class Turn(BaseModel):
-    intent: Literal["order", "change", "confirm", "cancel", "store", "greeting", "other"]
+    intent: Literal["order", "change", "confirm", "cancel", "ask", "store", "greeting", "other"]
     lang: Literal["hi", "en"] = "hi"
     items: list[Item] = Field(default_factory=list, max_length=30)
     store_topic: Literal["sales", "low_stock", "reorders", "due_today", "missed"] | None = None
@@ -123,8 +127,12 @@ TOTAL = _phrases("kitna hua,kitna hui,kitne hue,kitna ho gaya,kitne ho gaye,tota
                  "what is the total,what s the total,कितना हुआ,कितने हुए,कितना हो गया,कितने हो गए,टोटल कितना हुआ,टोटल कितना,"
                  "कितना टोटल,टोटल बताओ,टोटल बताइए,टोटल बता दो,टोटल बोलो,टोटल,कुल कितना हुआ,कुल कितना,बिल कितना हुआ,बिल कितना,"
                  "बिल बताओ,कितने पैसे हुए,कितने पैसे,कितने रुपये हुए,कितने रुपये,हिसाब बताओ,हिसाब कर दो,हिसाब")
+# English questions: this "do" is never the number 2
+DO_YOU = _phrases("do you have,do you sell,do you keep,do you stock,do you got,have you got,have you,you have,"
+                  "डू यू हैव,दो यू हैव,डू यू सेल,हैव यू गॉट")
+WILL_GET = _phrases("milega,milegi,milenge,mil jayega,mil jaega,mil jayegi,mil jaegi,मिलेगा,मिलेगी,मिलेंगे,मिल जाएगा,मिल जायेगा,मिल जाएगी,मिल जायेगी")
 # Words around an order that are never an item. Product names must not appear here (a test checks).
-CHATTER = [*TOTAL, *_phrases(
+CHATTER = [*TOTAL, *DO_YOU, *WILL_GET, *_phrases(
     "thoda ruko,ruko zara,ruko,rukiye,ruk jao,ruk,ek minute,ek minat,ek min,ek second,ek sec,suno,suniye,sun lo,sunna,sunno,dekho,dekhiye,"
     "koi baat nahi,कोई बात नहीं,matlab,yaani,mera matlab,maaf karna,maaf kijiye,galti se,ek baat,abhi nahi,mat karo,abhi,batao,bataiye,bata do,bolo,boliye,"
     "shukriya,dhanyavaad,kuch nahi,itna hi,itna,wait,hold on,hang on,one minute,one second,one sec,just a minute,just a second,sorry,"
@@ -150,14 +158,38 @@ LAST_TIME = _phrases("pichli baar,pichhli baar,pichle baar,last time,last wala,w
 USUAL = _phrases("usual,hamesha wala,hamesha wali,hamesha,roz wala,roz wali,हमेशा वाला,हमेशा वाली,हमेशा,रोज़ वाला,रोज़ वाली")
 MISHEARD = _words("महंगी महँगी मेहंगी मेहँगी mahangi mahngi mehngi mehangi")  # "expensive": with a number before it, it was "maggi"
 NOISE = _words("mujhe mujhko humein hume mereko ko ka ki ke wala wali wale woh wo vo jo liya li lia tha thi the hai hain bhi aur "
-               "zara ek-dam packet packets pack pouch piece pieces pcs of some i we from in it my bill me lena leta leti hoon hu "
+               "zara kya ek-dam packet packets pack pouch piece pieces pcs of some i we from in it my bill me lena leta leti hoon hu "
                "kal aaj par lekin wahan se phir "
-               "मुझे हमें को का की के वाला वाली वाले वो वह जो लिया ली था थी है हैं भी और ज़रा पैकेट पैक पाउच पीस लेना लेता लेती हूँ "
+               "मुझे हमें क्या को का की के वाला वाली वाले वो वह जो लिया ली था थी है हैं भी और ज़रा पैकेट पैक पाउच पीस लेना लेता लेती हूँ "
                "बिल में से फिर पर लेकिन") | FILLER
 MORE = _phrases("more,another,extra,bhi,aur,मोर,भी,और")
 QUESTION = _words("kya kitna kitne kitni kab kahan kaun kyun price rate daam what how when where who "
                   "क्या कितना कितने कितनी कब कहाँ कौन क्यों दाम रेट")
 WHETHER = _phrases("ki nahi,ya nahi,कि नहीं,या नहीं")  # "maggi hai ki nahi"
+HOW_MUCH = _phrases("what is the price of,what s the price of,what is the rate of,price of,price,rate,daam,how much is,how much are,how much for,"
+                    "how much does,how much do,how much,cost,costs,kitne,kitna,kitni,"
+                    "कितने,कितना,कितनी,दाम,रेट,प्राइस,हाउ मच इज़ द,हाउ मच इज,हाउ मच")
+ASKING = sorted([*DO_YOU, *WILL_GET, *HOW_MUCH, *_phrases(
+    "hai ki nahi,hai ya nahi,hain ki nahi,nahi hai kya,nahi milega kya,nahi milegi kya,kya,mil sakta hai,mil sakti hai,milta hai,milti hai,"
+    "milte hain,rakhte ho,rakhte hain,rakhti ho,available,got any,is there,are there,any,"
+    "है कि नहीं,है या नहीं,हैं कि नहीं,नहीं है क्या,नहीं मिलेगा क्या,नहीं मिलेगी क्या,क्या,मिल सकता है,मिल सकती है,मिलता है,मिलती है,"
+    "मिलते हैं,रखते हो,रखते हैं,रखती हो,अवेलेबल")], key=len, reverse=True)
+ASK_AROUND = _phrases("aap ke paas,aapke paas,apke paas,tumhare paas,aap ke yahan,aapke yahan,dukaan mein,dukan mein,in the shop,in your shop,"
+                      "in stock,stock mein,right now,tell me,rupaye,rupay,rupees,paise,paas,aap,aapke,yahan,koi,the,is,are,a,an,does,here,there,"
+                      "bacha,bachi,bache,आप के पास,आपके पास,तुम्हारे पास,आपके यहाँ,दुकान में,स्टॉक में,रुपये,रुपए,पैसे,पास,आप,आपके,यहाँ,कोई,बचा,बची,बचे")
+HAI = _words("hai hain है हैं")
+# A question with one of these is not (only) about a product: about the bill, the shop, the customer, or an order after all
+NOT_ASKING = _words(
+    "hua hue hui huye huyi gaya gaye gayi total bill kul hisaab order bikri bika biki bike becha sell sold did sale "
+    "khatam zyada jyada bahut bohot sasta sasti mehnga mehngi mahanga sahi galat badhiya mast bura naya special "
+    "time baje naam haal garmi thand thandi baarish barish mausam dukaan dukan shop khula khuli band open closed discount offer delivery "
+    "udhaar udhar khata upi gpay paytm card cash chutta khulla change problem dikkat kaam ghar customer customers grahak log aaya aaye "
+    "mujhe mujhko humein hume mera meri mere main mai hum i my me we it this that these those yeh ye wo woh vo iska uska iski uski isme yahi "
+    "kuch sab itna itne lena leni lene khana peena pina banana banani jana jaana karna kharidna khareedna mangwana lunga loonga "
+    "हुआ हुए हुई गया गए गई टोटल बिल कुल हिसाब ऑर्डर बिक्री बिका बिकी बेचा खत्म ज़्यादा बहुत सस्ता सस्ती महंगा सही गलत बढ़िया मस्त नया "
+    "टाइम बजे नाम हाल गर्मी ठंड ठंडी बारिश मौसम दुकान खुला खुली बंद डिस्काउंट ऑफर डिलीवरी उधार खाता कार्ड कैश छुट्टा खुल्ला घर ग्राहक लोग "
+    "मुझे हमें मेरा मेरी मेरे मैं हम यह ये वो वह इसका उसका इसकी उसकी यही कुछ सब इतना इतने लेना लेनी लेने खाना पीना बनाना जाना करना खरीदना "
+    "मंगवाना लूँगा") | MISHEARD
 STORE = [(topic, _phrases(p)) for topic, p in [
     ("due_today", "kaun aayega,kaun aane wala,kaun aa raha,due today,who is coming,कौन आएगा,कौन आने वाला,कौन आ रहा"),
     ("missed", "missed,miss hua,miss hui,nahi mila,nahi de paye,khali haath,मिस,नहीं मिला,नहीं दे पाए,खाली हाथ"),
@@ -182,7 +214,7 @@ ROMAN = {norm(k): v for k, v in {
     "कुरकुरे": "kurkure", "नमकीन": "namkeen", "भुजिया": "bhujia", "अंडा": "anda", "अंडे": "ande", "अंडों": "ande", "ट्रे": "tray",
     "ब्रेड": "bread", "ब्राउन": "brown", "डबल": "double", "रोटी": "roti", "टाटा": "tata", "रेड": "red", "लेबल": "label",
     "पनीर": "paneer", "दही": "dahi", "घी": "ghee", "मक्खन": "makkhan", "बटर": "butter", "नमक": "namak", "आलू": "aloo", "प्याज": "pyaaz",
-    "टमाटर": "tamatar", "शैम्पू": "shampoo", "कोक": "coke", "पेप्सी": "pepsi", "पानी": "paani", "माचिस": "maachis", "कॉफी": "coffee",
+    "टमाटर": "tamatar", "शैम्पू": "shampoo", "कोक": "coke", "पेप्सी": "pepsi", "कोलगेट": "colgate", "पानी": "paani", "माचिस": "maachis", "कॉफी": "coffee",
     "हल्दी": "haldi", "मिर्च": "mirch", "मसाला": "masala", "चॉकलेट": "chocolate", "केक": "cake", "सिगरेट": "cigarette",
 }.items()}
 LETTERS = dict(zip("अआइईउऊऋएऐओऔऑकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहािीुूृेैोौॉ",
@@ -279,10 +311,10 @@ def _only(tokens: list[str], phrases: list[list[str]], filler: list[list[str]] =
 
 def detect_lang(text: str) -> str:
     """"en" only for a really English sentence; Hinglish in Roman letters is "hi"."""
-    words = norm(text).split()
+    words, asked = _take(norm(text).split(), DO_YOU)
     if DEVANAGARI.search(text) or any(w in HINGLISH for w in words):
         return "hi"
-    return "en" if any(w in ENGLISH for w in words) else "hi"
+    return "en" if asked or any(w in ENGLISH for w in words) else "hi"
 
 
 # ---------- step A: no LLM ----------
@@ -302,7 +334,74 @@ def quick_parse(text: str) -> Turn | None:
     rest = [w for w in _take(_take(tokens, CHATTER)[0], CONFIRM)[0] if w not in NOT]
     if _only(tokens, NEGATION, CONFIRM) or all(w in NOISE for w in rest):  # "haan, ruko" too: never confirm on that
         return Turn(intent="other", lang=lang)
+    if asked := ask_items(text):
+        return Turn(intent="ask", lang=lang, items=[Item(say=say) for say in asked])
     return None
+
+
+def ask_items(text: str) -> list[str]:
+    """The one or two products a sentence asks about ("maggi hai kya", "how much is the bread"), Roman, only the item words.
+    [] if it is not a question, or says anything else too: an amount, "de do", "pichli baar", something about the bill."""
+    tokens: list[str] = []
+    for part in re.split(r"[,;।?!\n]|\.(?!\d)", text):
+        tokens += [*_tokens(part), "|"]
+    if any(w in NOT_ASKING for w in tokens) or any(_has(tokens, p) for p in (GIVE, REMOVE, LAST_TIME, USUAL, *(p for _, p in STORE))):
+        return []
+    tokens, asking = _take(tokens, ASKING)
+    tokens = _take(tokens, [p for p in CHATTER if p not in TOTAL])[0]
+    tokens = [w for w in _take(tokens, CONFIRM)[0] if w not in FILLER]  # "haan, maggi hai kya"
+    words = [w for w in tokens if w != "|"]
+    bare = not asking and bool(words) and words[-1] in HAI  # "colgate hai?", and the recogniser may leave out the "?"
+    if not (asking or bare) or any(w in QUESTION or w in NOT for w in words):
+        return []
+    if asking and len(tokens) > 1:  # "ek maggi kitne ki hai", "ek kilo cheeni kitne ki hai": the price of one
+        tokens = _take(tokens, [[one, u] for one in ("ek", "1", "one", "एक") for u in UNITS] + [[one] for one in ("ek", "1", "one", "एक")])[0]
+    items, item = [], []
+    for w in _take(tokens, ASK_AROUND)[0] + ["|"]:
+        if w in ("|", "aur", "and", "ya", "or", "और", "या"):
+            items += [item] if item else []
+            item = []
+        elif _number(w) is not None and w not in PAV:
+            return []
+        elif w not in NOISE:
+            item.append(w)
+    if not 1 <= len(items) <= 2 or any(len(i) > (2 if bare else 4) for i in items):
+        return []
+    return [romanise(" ".join(i)) for i in items]
+
+
+DECLINE = _phrases("nahi chahiye,nahin chahiye,nahi,nahin,no,nope,mat do,mat dena,mat karo,mat,rehne do,rahne do,chhodo,chhod do,kuch nahi,"
+                   "नहीं चाहिए,नहीं,मत दो,मत देना,मत करो,मत,रहने दो,छोड़ो,छोड़ दो,कुछ नहीं")
+# These are about the whole bill, also right after an offer. The page's button sends "haan, confirm kar do".
+ABOUT_BILL = _words("confirm confirmed pakka done cancel sab order bill कन्फर्म पक्का डन कैंसल कैंसिल रद्द सब ऑर्डर बिल")
+OFFER_AROUND = _phrases("i ll take,i will take,le lo,lelo,le lunga,le loonga,sure,dono,both,packet,packets,pack,pouch,"
+                        "ले लो,ले लूँगा,दोनों,पैकेट,पैक,पाउच")
+
+
+def offer_answer(text: str) -> Item | None:
+    """The answer to "Kitne doon?": an Item without a name, qty 0 = no. None = the sentence is about something else.
+    "haan", "de do" -> 1; "do de do" -> 2; "aadha kilo" -> 0.5 kg."""
+    tokens = _tokens(text)
+    while len(tokens) > 2 and tokens[-1] == tokens[-2] and tokens[-1] in ("do", "दो") and tokens[-3] in ("kar", "कर", "de", "दे"):
+        tokens.pop()  # a doubled "do", see quick_parse
+    if any(w in ABOUT_BILL for w in tokens):
+        return None
+    if _only(tokens, DECLINE, CONFIRM):
+        return Item(qty=0)
+    numbers, units, said_yes = [], [], False
+    for phrases in (OFFER_AROUND, GIVE, CONFIRM):
+        tokens, found = _take(tokens, phrases)
+        said_yes = said_yes or found
+    for w in tokens:
+        if (n := _number(w)) is not None and w not in ("a", "an"):
+            numbers.append(n)
+        elif w in UNITS:
+            units.append(UNITS[w])
+        elif w not in NOISE:
+            return None
+    if len(numbers) > 1 or len(units) > len(numbers) or not (numbers or said_yes) or numbers and not 0 < numbers[0] <= 1000:
+        return None
+    return Item(qty=numbers[0] if numbers else 1, unit=units[0] if units else None)
 
 
 _CHATTER_ROMAN = sorted({tuple(romanise(" ".join(p)).split()) for p in [*CHATTER, *CONFIRM, *([w] for w in NOT | FILLER if w not in ("ji", norm("जी")))]},
@@ -414,6 +513,8 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
         return quick
     lang, heard = detect_lang(text), _tokens(text)
     all_tokens = _take(heard, CHATTER)[0]
+    if _has(heard, DO_YOU) and not _has(all_tokens, GIVE):
+        return Turn(intent="other", lang=lang)  # "do you have two maggi": a question is never an order
     numbers = any(_number(w) is not None for w in _take(all_tokens, GIVE + SET + REMOVE)[0] if w not in ("a", "an"))
     for topic, phrases in STORE:
         if not numbers and _has(heard, phrases):
@@ -539,7 +640,7 @@ def read_reply(content: str | None, text: str, bill_items: list[str] = ()) -> Tu
         turn.items = [*missed, *(i for i in turn.items if i.say not in {m.say for m in missed})]
     if turn.intent in ("confirm", "cancel", "greeting", "other") and turn.items:
         turn.intent = "change"  # never confirm or drop a bill when items were mentioned too
-    if turn.intent in ("order", "change") and not turn.items:
+    if turn.intent in ("order", "change", "ask") and not turn.items:
         turn.intent = "other"
     if turn.intent == "store" and not turn.store_topic:
         turn.intent = "other"

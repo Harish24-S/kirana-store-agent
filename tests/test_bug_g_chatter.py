@@ -69,7 +69,7 @@ def test_removal_still_works(text):
 
 @pytest.mark.parametrize("text", [
     "नहीं", "नहीं नहीं", "nahi nahi ruko", "no no wait", "रुको", "अरे सुनो ना", "umm", "sorry", "actually", "listen", "कितना हुआ",
-    "kitna hua", "total batao", "टोटल बताओ", "और कुछ नहीं", "aur kuch nahi", "haan ruko", "ok wait", "कोई बात नहीं", "हाँ कितना हुआ", "मैगी है कि नहीं",
+    "kitna hua", "total batao", "टोटल बताओ", "और कुछ नहीं", "aur kuch nahi", "haan ruko", "ok wait", "कोई बात नहीं", "हाँ कितना हुआ",
 ])
 def test_chatter_alone_keeps_the_bill_open(text):
     bill, say = after_two_maggi(text)

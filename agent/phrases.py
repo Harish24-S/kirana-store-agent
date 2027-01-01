@@ -134,6 +134,7 @@ class Say:
 # The voice is a woman's: wherever the agent speaks about herself, use the feminine form (रही हूँ, not रहा हूँ).
 
 NOTES = {  # short clauses, joined with commas into the first sentence
+    "have": ("{a} है, {price}", "{a} hai, {price}", "we have {a}, {price}"),
     "swap": ("{a} खत्म है, {b} डाल दिया", "{a} khatam hai, {b} daal diya", "{a} is out of stock, so I added {b}"),
     "no_stock": ("{a} खत्म है", "{a} khatam hai", "{a} is out of stock"),
     "limited": ("{a} सिर्फ {n} बचे हैं", "{a} sirf {n} bache hain", "only {n} {a} left"),
@@ -148,6 +149,11 @@ NOTES = {  # short clauses, joined with commas into the first sentence
 }
 ENDINGS = {  # the last sentence, or a whole reply of at most two
     "total_ask": ("कुल {total}, पक्का कर दूँ?", "Kul {total}, pakka kar doon?", "That's {total}, shall I confirm?"),
+    # Offers: answers to "maggi hai kya". The engine takes the next "haan" as yes to these, not to the bill.
+    "offer": ("हाँ, {a} है, {price}। कितने दूँ?", "Haan, {a} hai, {price}. Kitne doon?", "Yes, we have {a}, {price}. How many would you like?"),
+    "offer_instead": ("{a} खत्म है। {b} है, {price}, दूँ?", "{a} khatam hai. {b} hai, {price}. Doon?",
+                      "{a} is out of stock. We have {b}, {price}, shall I add it?"),
+    "offer_these": ("दूँ?", "Doon?", "Shall I add that?"),
     "anything_else": ("और कुछ चाहिए?", "Aur kuch chahiye?", "Anything else?"),
     "confirmed": ("शुक्रिया, ऑर्डर पक्का हो गया। कुल {total} हुए।", "Shukriya, order pakka ho gaya. Kul {total} hue.",
                   "Thank you, your order is confirmed. The total is {total}."),

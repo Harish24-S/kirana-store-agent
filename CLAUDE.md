@@ -13,7 +13,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `agent/`, Streamlit: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain. `web/`: only the Vite proxy config so far
 - `app.py`, `dashboard.py`, `ui_common.py`: Streamlit UI
-- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls
+- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation
 - Planned, not built: the page in `web/`
 
@@ -47,6 +47,8 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - "maggi nahi, bread" removes Maggi. "nahi nahi teen maggi" corrects (set to 3); with "aur", "more" or "bhi" it adds.
 - Products named "(N pcs)": a plain number means pieces ("teen ande" = 1 pack). "packet", "tray", "make it two", history and the + button count packs (unit `pack`, set only by the engine, which looks for "packet" in the sentence).
 - `qty` 0 on a removal = the whole line. Empty `say` = the last item ("haan, do kar do"). "maggi do" = give Maggi (1); "maggi do kar do" = make it two.
+- Questions about one or two products ("maggi hai kya", "how much is the bread") are intent `ask`, found by `ask_items` in `quick_parse` without an LLM. They get price and stock and never change the bill. Anything else in the sentence (an amount, "de do", "pichli baar", a word in `NOT_ASKING`) makes it not a question. "do you have" (`DO_YOU`) is never the number 2.
+- The answer is an offer (`CounterSession.offer`). `offer_answer` reads the next sentence before the parser: "haan", "ok" or "de do" adds 1, "do de do" adds 2 (packs), "nahi chahiye" turns down only the offer. It never confirms the bill, also when "haan" is said again because its reply was cut off. "confirm", "pakka", "cancel" and "sab" still mean the bill, so the page's Confirm button works. Any other sentence, a silence prompt with a bill open, or the start of a call ends the offer.
 - A bare "nahi" never cancels: the bill stays open and the agent asks what to change.
 - A turn cut off while parsing is cancelled; after that it finishes in the background. The same sentence again (or a longer one that starts with it) starts from the bill as it was before.
 - Confirm re-checks stock first. If another customer bought it meanwhile, the bill is corrected and the customer is asked again.
@@ -59,7 +61,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Typing calls the engine with `copy=True`: it gets its Shows even while a call, or one that was cut off, still has `on_show`.
 - Sessions live in the engine (`find_session`): 30 min after the last use they expire, max 200, unused for longest goes first.
 - `engine.reset()` waits for running turns, holds new ones, reseeds, and clears every open bill. Whatever else uses the DB goes inside `engine.working()`, never nested.
-- Prices, stock and customers for the page come from the MCP tools `list_catalog` and `list_customers` (no phones or notes; hidden from the Streamlit LLM). `order_confirmed` does carry the supplier's phone and WhatsApp link, in both modes.
+- Prices, stock and customers for the page come from the MCP tools `list_catalog` and `list_customers` (no phones or notes; hidden from the Streamlit LLM). `order_confirmed` has no supplier phone either: `wa_link` is `https://wa.me/?text=...`, and the owner picks the contact. Only the Streamlit dashboard still links to the number.
 - Voice status is read from the SDK's own log lines, because `serve()` does not tell. A test runs the real `serve()` against a local WebSocket server, so an SDK update that changes them fails it.
 - `/api/voice/start`: voice not connected = `voice_off`. Voqalize documents no error code for the one-call limit, so `refusal()` guesses `busy` from 429, the words, or any 402/403/409 while a call is open here. Not seen live yet.
 - loguru runs with `diagnose=False`, or tracebacks would print the key.
@@ -93,6 +95,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: two more live calls: chatter and Gurmukhi letters worked, but महगी and मॅगी were refused. Added matching by sound.
 - 2027-01-02: owner's hearing patch applied: sound matching in any Indian script, and `STT_MODEL`. The owner runs `audira`.
 - 2027-01-02: fifth live call (`audira`, PARSER_MODE=rules): `audira`, chatter and eggs in pieces all worked, with matching by sound switched on, and the order was confirmed. Every word came in its normal spelling, so the sound fallback itself was not needed; only tests have used it. "हाँ कर दो" was heard as "हाँ कर दो दो" and made the milk 2; it now confirms (`quick_parse`).
-- Not tried live yet: English, silence (idle), PARSER_MODE=auto.
+- 2027-01-02: product questions and offers added, supplier phones taken out of `order_confirmed`. Tested with rules and fake parsers only, no live call.
+- Not tried live yet: product questions, English, silence (idle), PARSER_MODE=auto.
 - 2027-01-02: web server built and tested. Curl run with the real model: demo order 579 ms (538 of it gpt-oss-20b), confirm 25 ms, voice connected. 25 requests used. Not tried: a call started through `/api/voice/start`, and what Voqalize answers when a call is already on.
 - Next: the web page, then real answers for the store topics (now "coming soon").

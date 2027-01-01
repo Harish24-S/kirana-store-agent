@@ -113,6 +113,8 @@ def test_demo_order_then_confirm(client, pid, caplog):
     body = say(client, sid, "haan, kar do")
     assert [a for a, _ in shown(body)] == ["caption", "order_confirmed", "caption"]
     assert {r["supplier"] for r in shown(body)[1][1]["reorders"]} == {"Gupta Distributors", "Sharma Dairy"}
+    text = json.dumps(body)
+    assert "phone" not in text and "98110" not in text and "https://wa.me/?text=Namaste" in text
     assert stock(MAGGI) == 3 and "intent=confirm" in caplog.messages[-1]
 
 
@@ -171,6 +173,16 @@ def test_typing_works_while_a_call_has_the_session(client, pid):
     names = [a for a, _ in shown(say(client, sid, "do maggi dena"))]
     assert names == ["caption", "item_focus", "bill_updated", "caption"]
     assert [a for a in on_voice_page if a != "tool_called"] == ["item_focus", "bill_updated"]
+
+
+def test_a_question_then_yes_then_the_confirm_button(client):
+    sid = start(client)
+    say(client, sid, "do maggi dena")
+    body = say(client, sid, "how much is the bread")
+    assert [a for a, _ in shown(body)] == ["caption", "item_focus", "caption"]
+    assert shown(say(client, sid, "haan"))[-2][1]["bill"]["total"] == 68
+    say(client, sid, "bread hai kya")  # with an offer open, the button still confirms the bill
+    assert "order_confirmed" in [a for a, _ in shown(say(client, sid, "haan, confirm kar do"))]
 
 
 def test_a_request_that_was_dropped_can_be_sent_again(client):
