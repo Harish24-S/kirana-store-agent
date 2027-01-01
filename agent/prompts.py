@@ -18,8 +18,8 @@ NEW ORDER
 
 ON CONFIRM ("haan", "ok", "theek hai", "confirm", "kar do") with pending_bill_id:
 1. billing__confirm_bill(bill_id)
-2. ONE round, in this order: inventory__deduct_stock(items=confirm.items), customer_memory__record_purchase(customer_id, bill_id, items=confirm.items), inventory__get_low_stock()
-3. If low items: supplier__draft_reorder_message(product_ids=all low product_ids)
+2. ONE round, in this order: inventory__deduct_stock(bill_id, items=confirm.items), customer_memory__record_purchase(customer_id, bill_id, items=confirm.items), inventory__get_low_stock()
+3. If low items: supplier__draft_reorder_message(product_ids=all low product_ids, bill_id)
 Reply: thanks + final total, then "Owner note: low stock: <names>. Reorder draft ready for <suppliers>."
 
 ON CHANGE ("hata do", "ek aur", "nahi chahiye") with pending_bill_id: billing__get_bill if you need product_ids, then billing__update_draft_bill(bill_id, items=FULL new list); show bill_text and ask to confirm.

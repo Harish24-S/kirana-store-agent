@@ -13,7 +13,7 @@ from urllib.parse import quote
 from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common.db import get_conn  # noqa: E402
+from common.db import get_conn, init_schema, run_effect  # noqa: E402
 
 mcp = FastMCP("supplier")
 
@@ -29,18 +29,17 @@ def _greeting_name(supplier_name: str) -> str:
     return supplier_name.split()[0] if supplier_name.strip() else "Bhaiya"  # "Gupta Distributors" -> "Gupta"
 
 
-def _group(product_ids: list[int]) -> dict:
+def _group(conn, product_ids: list[int]) -> dict:
     """Load products with their supplier and bucket them by supplier."""
     ids = list(dict.fromkeys(int(i) for i in product_ids))
     if not ids:
         return {"groups": [], "not_found": [], "no_supplier": []}
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT p.id, p.name, p.unit, p.stock, p.reorder_qty, p.supplier_id,"
-            " s.name AS supplier, s.phone FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id"
-            f" WHERE p.id IN ({','.join('?' * len(ids))})",
-            ids,
-        ).fetchall()
+    rows = conn.execute(
+        "SELECT p.id, p.name, p.unit, p.stock, p.reorder_qty, p.supplier_id,"
+        " s.name AS supplier, s.phone FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id"
+        f" WHERE p.id IN ({','.join('?' * len(ids))})",
+        ids,
+    ).fetchall()
     by_id = {r["id"]: r for r in rows}
     groups: dict[int, dict] = {}
     no_supplier = []
@@ -66,7 +65,8 @@ def get_supplier_for_products(product_ids: list[int]) -> dict:
     Returns {"suppliers": [{supplier_id, supplier, phone, products: [{product_id, name, unit, stock, reorder_qty}]}],
     "not_found": [ids], "no_supplier": [products without a supplier]}.
     """
-    g = _group(product_ids)
+    with get_conn() as conn:
+        g = _group(conn, product_ids)
     return {"suppliers": g["groups"], "not_found": g["not_found"], "no_supplier": g["no_supplier"]}
 
 
@@ -77,16 +77,18 @@ def _message(supplier: str, products: list[dict]) -> str:
 
 
 @mcp.tool()
-def draft_reorder_message(product_ids: list[int]) -> dict:
+def draft_reorder_message(product_ids: list[int], bill_id: int | None = None) -> dict:
     """Draft one polite Hinglish WhatsApp reorder message per supplier for the given products
     (quantity = each product's reorder_qty), and save each draft. Does NOT send anything:
     the shopkeeper reviews it and taps wa_link to send it themselves.
+    Pass the bill_id when a confirmed bill caused the reorder: it is then drafted once per bill, and a repeat call
+    returns the first result with "repeated": true.
     Returns {"drafts": [{draft_id, supplier, phone, message, wa_link}], "not_found": [ids],
     "no_supplier": [products]}.
     """
-    g = _group(product_ids)
-    drafts = []
-    with get_conn() as conn:
+    def work(conn) -> dict:
+        g = _group(conn, product_ids)
+        drafts = []
         for grp in g["groups"]:
             msg = _message(grp["supplier"], grp["products"])
             cur = conn.execute("INSERT INTO reorder_drafts (supplier_id, message) VALUES (?, ?)",
@@ -98,7 +100,9 @@ def draft_reorder_message(product_ids: list[int]) -> dict:
                 "message": msg,
                 "wa_link": f"https://wa.me/{_wa_phone(grp['phone'])}?text={quote(msg, safe='')}",
             })
-    return {"drafts": drafts, "not_found": g["not_found"], "no_supplier": g["no_supplier"]}
+        return {"drafts": drafts, "not_found": g["not_found"], "no_supplier": g["no_supplier"]}
+
+    return run_effect(bill_id, "draft_reorder_message", work, succeeded=lambda r: bool(r["drafts"]))
 
 
 @mcp.tool()
@@ -117,4 +121,5 @@ def list_reorder_drafts(limit: int = 5) -> dict:
 
 
 if __name__ == "__main__":
+    init_schema()  # a DB made by an older version gets its missing tables and columns
     mcp.run(transport="stdio")

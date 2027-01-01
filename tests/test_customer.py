@@ -73,7 +73,7 @@ def test_no_pattern_for_occasional_customer():
 def test_record_purchase_updates_last_purchased():
     cid = rohan()
     marie = cs.get_last_purchased(cs.find_customer("Priya")["customer_id"], "biscuit")["product_id"]
-    assert cs.record_purchase(cid, 1,[{"product_id": marie, "qty": 1, "price": 40}]) == {"ok": True, "recorded": 1}
+    assert cs.record_purchase(cid, [{"product_id": marie, "qty": 1, "price": 40}], bill_id=1) == {"ok": True, "recorded": 1}
     assert cs.get_last_purchased(cid, "biscuit")["name"] == "Britannia Marie Gold 250g"
-    assert not cs.record_purchase(cid, 1, [{"product_id": 99999, "qty": 1, "price": 1}])["ok"]
-    assert not cs.record_purchase(424242, 1, [{"product_id": marie, "qty": 1, "price": 1}])["ok"]
+    assert not cs.record_purchase(cid, [{"product_id": 99999, "qty": 1, "price": 1}], bill_id=2)["ok"]
+    assert not cs.record_purchase(424242, [{"product_id": marie, "qty": 1, "price": 1}], bill_id=2)["ok"]

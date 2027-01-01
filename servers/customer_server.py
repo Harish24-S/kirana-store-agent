@@ -5,6 +5,7 @@ Run (stdio):   uv run python servers/customer_server.py
 Inspect:       uv run mcp dev servers/customer_server.py
 """
 import re
+import sqlite3
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -16,12 +17,12 @@ from rapidfuzz import fuzz
 from rapidfuzz.utils import default_process
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common.db import get_conn  # noqa: E402
+from common.db import get_conn, init_schema, run_effect  # noqa: E402
+from common.text import closeness, norm  # noqa: E402
 
 mcp = FastMCP("customer_memory")
 
 NAME_MIN = 70  # fuzzy name match threshold
-CATEGORY_MIN = 80  # fuzzy category word match threshold
 PATTERN_MIN = 3  # same item on the same weekday this many times => pattern
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -35,6 +36,9 @@ CATEGORY_SYNONYMS = {
     "anda": "eggs", "ande": "eggs", "egg": "eggs",
     "chawal": "rice", "aata": "atta", "daal": "dal", "tel": "oil",
     "cheeni": "sugar", "chini": "sugar", "sabun": "soap", "roti": "bread",
+    "बिस्किट": "biscuit", "बिस्कुट": "biscuit", "दूध": "milk", "चाय": "tea", "पत्ती": "tea", "अंडा": "eggs", "अंडे": "eggs",
+    "आटा": "atta", "चावल": "rice", "दाल": "dal", "तेल": "oil", "चीनी": "sugar", "शक्कर": "sugar", "साबुन": "soap",
+    "ब्रेड": "bread", "नमकीन": "snacks", "चिप्स": "snacks", "नूडल्स": "noodles", "मैगी": "noodles",
 }
 
 
@@ -162,43 +166,40 @@ def get_purchase_history(customer_id: int, limit: int = 10) -> dict:
 def _category_vocab() -> dict[str, str]:
     """word -> category: category names, unambiguous product alias words, and synonyms."""
     with get_conn() as conn:
-        products = conn.execute("SELECT category, aliases FROM products").fetchall()
-    cats = {default_process(p["category"]) for p in products if p["category"]}
+        products = conn.execute("SELECT category, aliases, aliases_hi FROM products").fetchall()
+    cats = {norm(p["category"]) for p in products if p["category"]}
     seen: dict[str, set] = defaultdict(set)
     for p in products:
-        for alias in (p["aliases"] or "").split(","):
-            for w in default_process(alias).split():
-                seen[w].add(p["category"])
+        for w in norm(f"{p['aliases'] or ''},{p['aliases_hi'] or ''}").split():
+            seen[w].add(p["category"])
     vocab = {w: next(iter(c)) for w, c in seen.items() if len(c) == 1}
-    vocab.update({k: v for k, v in CATEGORY_SYNONYMS.items() if v in cats})
+    vocab.update({norm(k): v for k, v in CATEGORY_SYNONYMS.items() if v in cats})
     vocab.update({c: c for c in cats})
     return vocab
 
 
-def _match_category(text: str) -> tuple[str | None, float]:
-    q = default_process(text)
-    if not q:
-        return None, 0.0
+def _match_category(text: str) -> str | None:
+    q = norm(text)
     vocab = _category_vocab()
     best, best_score = None, 0.0
     for w in [q, *q.split()]:  # whole phrase first, then each word ("woh wala biscuit jo ...")
         for v, cat in vocab.items():
-            s = fuzz.ratio(w, v)
+            s = closeness(w, v)
             if s > best_score:
                 best, best_score = cat, s
-    return (best, best_score) if best_score >= CATEGORY_MIN else (None, best_score)
+    return best
 
 
 @mcp.tool()
 def get_last_purchased(customer_id: int, category: str) -> dict:
     """Resolve "woh wala biscuit jo pichli baar liya tha" / "same chai as last time": the product this customer
     most recently bought in a category. `category` can be the customer's word or whole phrase; it is
-    fuzzy-matched ("biskut", "cookies" -> biscuit; "chai" -> tea; "doodh" -> milk).
+    fuzzy-matched, in Roman or Devanagari script ("biskut", "बिस्किट" -> biscuit; "chai" -> tea; "doodh" -> milk).
     Returns {found: true, category, product_id, name, qty, date} or {found: false, reason}.
     """
     if not _customer_exists(customer_id):
         return {"found": False, "reason": f"customer_id {customer_id} not found"}
-    cat, _ = _match_category(category)
+    cat = _match_category(category)
     if not cat:
         return {"found": False, "reason": f"could not understand category '{category}'"}
     for r in _purchases(customer_id):
@@ -209,9 +210,11 @@ def get_last_purchased(customer_id: int, category: str) -> dict:
 
 
 @mcp.tool()
-def record_purchase(customer_id: int, bill_id: int, items: list[PurchaseItem]) -> dict:
+def record_purchase(customer_id: int, items: list[PurchaseItem], bill_id: int | None = None) -> dict:
     """Save a confirmed bill's items to the customer's history. items = [{product_id, qty, price}]
-    (use the prices from the confirmed bill). Returns {ok, recorded: n} or {ok: false, error}.
+    (use the prices from the confirmed bill). Pass the bill_id: the purchase is then saved once per bill, and a
+    repeat call returns the first result with "repeated": true.
+    Returns {ok, recorded: n} or {ok: false, error}.
     """
     if not _customer_exists(customer_id):
         return {"ok": False, "error": f"customer_id {customer_id} not found"}
@@ -223,19 +226,19 @@ def record_purchase(customer_id: int, bill_id: int, items: list[PurchaseItem]) -
         rows.append((customer_id, bill_id, pid, qty, price))
     if not rows:
         return {"ok": False, "error": "no items"}
-    conn = get_conn()
-    try:
+
+    def work(conn) -> dict:
         conn.executemany(
             "INSERT INTO purchases (customer_id, bill_id, product_id, qty, price) VALUES (?,?,?,?,?)", rows
         )
-        conn.commit()
-    except Exception as e:  # e.g. unknown product_id / bill_id (foreign key)
-        conn.rollback()
+        return {"ok": True, "recorded": len(rows)}
+
+    try:
+        return run_effect(bill_id, "record_purchase", work)
+    except sqlite3.IntegrityError as e:  # unknown product_id (foreign key)
         return {"ok": False, "error": str(e)}
-    finally:
-        conn.close()
-    return {"ok": True, "recorded": len(rows)}
 
 
 if __name__ == "__main__":
+    init_schema()  # a DB made by an older version gets its missing tables and columns
     mcp.run(transport="stdio")

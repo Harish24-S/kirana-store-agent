@@ -4,14 +4,11 @@ Usage: uv run python scripts/smoke_mcp.py
 """
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent.mcp_client import connect, result_text  # noqa: E402
 
 CHECKS = [  # server file, tool, args (all read-only)
     ("inventory_server.py", "search_products", {"query": "doodh", "limit": 2}),
@@ -22,13 +19,11 @@ CHECKS = [  # server file, tool, args (all read-only)
 
 
 async def check(server: str, tool: str, args: dict) -> bool:
-    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "servers" / server)], cwd=str(ROOT))
-    async with stdio_client(params, errlog=open(os.devnull, "w")) as (read, write), ClientSession(read, write) as session:
-        init = await session.initialize()
+    async with connect(server) as (name, session):
         tools = [t.name for t in (await session.list_tools()).tools]
-        print(f"== {init.serverInfo.name} ({server}) tools: {', '.join(tools)}")
+        print(f"== {name} ({server}) tools: {', '.join(tools)}")
         res = await session.call_tool(tool, args)
-        text = res.content[0].text if res.content else ""
+        text = result_text(res)
         out = json.dumps(json.loads(text), ensure_ascii=False) if text.startswith("{") else text
         print(f"   {tool}({json.dumps(args)}) -> {out[:300]}{'...' if len(out) > 300 else ''}")
         return not res.isError

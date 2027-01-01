@@ -19,23 +19,21 @@ import os
 import re
 import sys
 import time
-from contextlib import AsyncExitStack
 from datetime import datetime
 from pathlib import Path
 
 import openai
 from dotenv import load_dotenv
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp import ClientSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent.mcp_client import McpServers, result_text  # noqa: E402
 from agent.prompts import SYSTEM_PROMPT, context_block  # noqa: E402
 from common.db import get_conn  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-SERVER_FILES = ["inventory_server.py", "billing_server.py", "customer_server.py", "supplier_server.py"]
 MAX_ROUNDS = 12
 TURN_TIMEOUT = 60  # seconds per turn, then a friendly error
 HISTORY = 8
@@ -55,10 +53,10 @@ SHORT_DESC = {
     "inventory__search_products": "Find products for the customer's item words (Hinglish/typos ok). One call per item, no qty. "
                                   "Returns matches [{product_id, name, price, stock, in_stock, category, score}], best first.",
     "inventory__suggest_alternatives": "In-stock substitutes for a product (same category, closest price). Returns alternatives[].",
-    "inventory__deduct_stock": "Reduce stock after confirm. items=[{product_id, qty}]. Returns ok, low_stock_after.",
+    "inventory__deduct_stock": "Reduce stock after confirm, once per bill_id. items=[{product_id, qty}]. Returns ok, low_stock_after.",
     "inventory__get_low_stock": "All products at/below reorder level. Returns items [{product_id, name, stock, supplier_id}].",
     "billing__create_draft_bill": "Create a draft bill; prices come from the store. items=[{product_id, qty}]. "
-                                  "Returns {bill_id, lines, total, bill_text}.",
+                                  "Returns {bill_id, lines, total, bill_text, adjusted}. qty is capped at stock: tell the customer about adjusted.",
     "billing__update_draft_bill": "Replace ALL items of a draft bill with the full new list. Returns same as create_draft_bill.",
     "billing__confirm_bill": "Confirm a draft bill after the customer says yes. Returns total and items=[{product_id, qty, price}] "
                              "for deduct_stock and record_purchase.",
@@ -188,7 +186,7 @@ def _clean_tool_name(name: str) -> str:
 
 class KiranaAgent:
     def __init__(self):
-        self.stack: AsyncExitStack | None = None
+        self.servers = McpServers()
         self.sessions: dict[str, ClientSession] = {}
         self.route: dict[str, tuple[str, str]] = {}  # openai tool name -> (server, tool)
         self.tools: list[dict] = []
@@ -206,16 +204,10 @@ class KiranaAgent:
     async def start(self):
         # Fresh sessions and HTTP clients each start: the Streamlit UI runs every turn in its own event loop.
         # Rotation state (last_429_model) lives on the instance and survives.
-        self.sessions, self.route, self.tools = {}, {}, []
+        self.route, self.tools = {}, []
         self.providers = _providers()
-        self.stack = AsyncExitStack()
-        errlog = self.stack.enter_context(open(os.devnull, "w"))
-        for f in SERVER_FILES:
-            params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "servers" / f)], cwd=str(ROOT))
-            read, write = await self.stack.enter_async_context(stdio_client(params, errlog=errlog))
-            session = await self.stack.enter_async_context(ClientSession(read, write))
-            server = (await session.initialize()).serverInfo.name  # inventory, billing, customer_memory, supplier
-            self.sessions[server] = session
+        self.sessions = await self.servers.start()
+        for server, session in self.sessions.items():
             for t in (await session.list_tools()).tools:
                 name = f"{server}__{t.name}"
                 self.route[name] = (server, t.name)
@@ -226,9 +218,7 @@ class KiranaAgent:
                     "parameters": _clean_schema(t.inputSchema or {})}})
 
     async def close(self):
-        if self.stack:
-            await self.stack.aclose()
-            self.stack = None
+        await self.servers.close()
         self.sessions = {}
 
     # ----- LLM call with model rotation + fallback -----
@@ -302,7 +292,7 @@ class KiranaAgent:
                 args = {"bill_id": st["pending"], "items": args.get("items", [])}
             st["mcp_calls"] += 1
             res = await self.sessions[server].call_tool(tool, args)
-            text = "\n".join(c.text for c in res.content if getattr(c, "type", "") == "text")
+            text = result_text(res)
             if res.isError:
                 text = json.dumps({"error": text[:500]}, ensure_ascii=False)
             else:
@@ -353,7 +343,7 @@ class KiranaAgent:
             st["last_pick"] = data
         elif tool == "suggest_alternatives" and data.get("for", {}).get("stock") == 0 and data.get("alternatives"):
             st.setdefault("subs", []).append(data)
-        elif tool == "confirm_bill" and ("bill_id" in data or "already confirmed" in str(data.get("error", ""))):
+        elif tool == "confirm_bill" and "bill_id" in data:
             st["pending"] = None
             st["confirmed"] = True
 
@@ -375,14 +365,18 @@ class KiranaAgent:
 
     async def _confirm_workflow(self, bill_id: int, customer: dict, trace: list, st: dict) -> str:
         async def call(name, args):
-            return json.loads(await self._call_tool(name, args, trace, st, mode="workflow"))
+            r = json.loads(await self._call_tool(name, args, trace, st, mode="workflow"))
+            if "error" in r and "ok" not in r and name != "billing__confirm_bill":  # the call itself failed: stop here,
+                raise RuntimeError(f"{name}: {r['error']}")  # the bill stays pending and the next "haan" resumes
+            return r
 
         bill = await call("billing__confirm_bill", {"bill_id": bill_id})
         if "error" in bill:
             return f"Bill #{bill_id} confirm nahi ho paya: {bill['error']}"
+        st["pending"] = bill_id  # stays open until every step is done: a second "haan" then finishes the rest (each runs once)
         items = bill["items"]
         notes = []
-        ded = await call("inventory__deduct_stock", {"items": [{"product_id": i["product_id"], "qty": i["qty"]} for i in items]})
+        ded = await call("inventory__deduct_stock", {"bill_id": bill_id, "items": [{"product_id": i["product_id"], "qty": i["qty"]} for i in items]})
         if not ded.get("ok"):
             notes.append(f"stock update fail hua: {ded.get('error')}")
         rec = await call("customer_memory__record_purchase",
@@ -393,12 +387,13 @@ class KiranaAgent:
         in_bill = {i["product_id"] for i in items}
         reorder = [r for r in low if r["product_id"] in in_bill or r["stock"] == 0]
         if reorder:
-            drafts = await call("supplier__draft_reorder_message", {"product_ids": [r["product_id"] for r in reorder]})
+            drafts = await call("supplier__draft_reorder_message", {"product_ids": [r["product_id"] for r in reorder], "bill_id": bill_id})
             suppliers = ", ".join(d["supplier"] for d in drafts.get("drafts", [])) or "koi supplier nahi mila"
             low_s = ", ".join(f"{r['name']} ({r['stock']} left)" for r in reorder)
             notes.append(f"low stock: {low_s}. Reorder draft ready for {suppliers}.")
         else:
             notes.append("stock theek hai, koi reorder nahi chahiye.")
+        st["pending"] = None
         return (f"Shukriya {_first_name(customer.get('name'))} ji! Order confirm ho gaya 🙏\n\n"
                 f"{bill['bill_text']}\n\nKul ₹{bill['total']} dena hai. Phir aaiyega!\n\n"
                 + "\n".join(f"Owner note: {n}" for n in notes))

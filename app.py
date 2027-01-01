@@ -2,7 +2,6 @@
 uv run streamlit run app.py"""
 import asyncio
 import json
-import os
 import re
 import sys
 import threading
@@ -12,13 +11,12 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from agent.host import KiranaAgent, _clean_tool_name  # noqa: E402
+from agent.mcp_client import call_once  # noqa: E402
 from common.db import get_conn, init_schema, walk_in_customer_id  # noqa: E402
 from dashboard import dashboard_page  # noqa: E402
 from seed import seed  # noqa: E402
@@ -122,21 +120,7 @@ def on_cancel_click():
     discard_pending()
     ss.messages.append({"role": "assistant", "content": "Theek hai, bill cancel kar diya.", "trace": [], "stats": {}})
 
-# ---------- direct MCP call from the UI (bill edits: no LLM) ----------
-
-async def _mcp(server_file: str, tool: str, args: dict) -> dict:
-    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "servers" / server_file)], cwd=str(ROOT))
-    with open(os.devnull, "w") as errlog:
-        async with stdio_client(params, errlog=errlog) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                res = await session.call_tool(tool, args)
-    text = "\n".join(c.text for c in res.content if getattr(c, "type", "") == "text")
-    try:
-        return {"error": text[:300]} if res.isError else json.loads(text)
-    except json.JSONDecodeError:
-        return {"error": text[:300]}
-
+# ---------- bill edits from the UI: a direct MCP call, no LLM ----------
 
 def set_qty(pid: int, delta: int = 0, remove: bool = False):
     """−/+/🗑 on the live bill: billing.update_draft_bill straight over MCP, then note it in the chat history."""
@@ -155,7 +139,7 @@ def set_qty(pid: int, delta: int = 0, remove: bool = False):
     t0 = time.perf_counter()
     args = {"bill_id": b["id"], "items": items}
     try:
-        res = asyncio.run(_mcp("billing_server.py", "update_draft_bill", args))
+        res = asyncio.run(call_once("billing_server.py", "update_draft_bill", args))
     except Exception as e:  # noqa: BLE001
         res = {"error": f"{type(e).__name__}: {e}"}
     if "error" in res:

@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from common.db import get_conn  # noqa: E402
 from servers import billing_server as bs  # noqa: E402
 
-MAGGI, GOOD_DAY, MILK = "Maggi 2-Minute Noodles 70g", "Britannia Good Day Cashew 75g", "Amul Taaza Milk 500ml"
+MAGGI, GOOD_DAY, MILK = "Maggi 2-Minute Noodles 70g", "Britannia Good Day Cashew 75g", "Mother Dairy Toned Milk 500ml"
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +86,7 @@ def test_update_draft_replaces_items():
     assert u["bill_id"] == b["bill_id"] and u["status"] == "draft"
     assert {l["name"] for l in u["lines"]} == {MAGGI, MILK}
     assert u["total"] == 28 + prod(MILK)["price"]
-    assert bs.get_bill(b["bill_id"]) == u
+    assert {**bs.get_bill(b["bill_id"]), "adjusted": []} == u
     assert "error" in bs.update_draft_bill(b["bill_id"], [])
     assert "not found" in bs.update_draft_bill(99999, [{"product_id": pid(MAGGI), "qty": 1}])["error"]
 
@@ -100,8 +100,8 @@ def test_confirm_bill_flow():
         key=lambda i: i["product_id"],
     )
     assert bs.get_bill(b["bill_id"])["status"] == "confirmed"
-    # Already confirmed: can't confirm again or edit.
-    assert "already confirmed" in bs.confirm_bill(b["bill_id"])["error"]
+    # Already confirmed: confirming again gives the same bill, editing is refused.
+    assert bs.confirm_bill(b["bill_id"]) == {**c, "already_confirmed": True}
     assert "error" in bs.update_draft_bill(b["bill_id"], [{"product_id": pid(MAGGI), "qty": 1}])
     assert "not found" in bs.confirm_bill(99999)["error"]
 

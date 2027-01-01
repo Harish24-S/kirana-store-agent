@@ -6,7 +6,7 @@
 
 | # | Capability | MCP tool(s) that implement it |
 |---|---|---|
-| 1 | Understand Hinglish orders ("do Maggi aur ek doodh") | `inventory.search_products` (rapidfuzz + Hinglish aliases: doodh, cheeni, ande, biskut…) |
+| 1 | Understand Hinglish orders ("do Maggi aur ek doodh") | `inventory.search_products` (rapidfuzz + Hinglish and Hindi-script aliases: doodh, दूध, cheeni, ande, biskut…) |
 | 2 | Check stock | `inventory.search_products` (returns `stock`, `in_stock`), `inventory.check_stock` |
 | 3 | Suggest substitutes for out-of-stock items | `inventory.suggest_alternatives` |
 | 4 | Make bills | `billing.create_draft_bill`, `billing.update_draft_bill`, `billing.confirm_bill` |
@@ -58,13 +58,13 @@ sequenceDiagram
 - `search_products`: fuzzy-match customer words (Hinglish/typos) to products with price and stock.
 - `check_stock`: current stock for product_ids (hidden from the LLM to save tokens).
 - `suggest_alternatives`: in-stock substitutes, same category, closest price.
-- `deduct_stock`: all-or-nothing stock reduction after confirm; returns `low_stock_after`.
+- `deduct_stock`: all-or-nothing stock reduction after confirm, once per bill; returns `low_stock_after`.
 - `get_low_stock`: products at or below reorder level.
 
 **billing**
-- `create_draft_bill`: draft bill from `[{product_id, qty}]`; prices come from the DB.
+- `create_draft_bill`: draft bill from `[{product_id, qty}]`; prices come from the DB, and quantities are capped at current stock (`adjusted`).
 - `update_draft_bill`: replace all items of a draft (e.g. "biscuit hata do").
-- `confirm_bill`: finalise a draft; returns items for stock and history updates.
+- `confirm_bill`: finalise a draft; returns items for stock and history updates. Safe to repeat.
 - `get_bill`: fetch any bill with lines, total and printable text.
 
 **customer_memory**
@@ -81,7 +81,7 @@ sequenceDiagram
 
 ## Setup
 
-Needs Python 3.11, [uv](https://docs.astral.sh/uv/), and free API keys from [Groq](https://console.groq.com/keys) and [Google AI Studio](https://aistudio.google.com/apikey) (fallback).
+Needs Python 3.12, [uv](https://docs.astral.sh/uv/), and free API keys from [Groq](https://console.groq.com/keys) and [Google AI Studio](https://aistudio.google.com/apikey) (fallback).
 
 ```bash
 ./run.sh          # first run creates .env: add the two keys, then run again
@@ -126,7 +126,7 @@ Click **Reset demo data** in the sidebar to start over.
 
 | Tool / resource | Use | License |
 |---|---|---|
-| Python 3.11, uv | language, package manager | PSF, MIT/Apache 2.0 |
+| Python 3.12, uv | language, package manager | PSF, MIT/Apache 2.0 |
 | MCP Python SDK (`mcp`, FastMCP, stdio) | the 4 MCP servers and the client | MIT |
 | Groq API (free tier) | hosts the open-weight models below | free tier, no paid usage |
 | `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, `openai/gpt-oss-120b` | primary LLMs, rotated on rate limits | open-weight (gpt-oss: Apache 2.0; Qwen: see model card) |

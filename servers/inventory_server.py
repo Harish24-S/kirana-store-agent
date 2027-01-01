@@ -8,16 +8,14 @@ from pathlib import Path
 from typing_extensions import TypedDict
 
 from mcp.server.fastmcp import FastMCP
-from rapidfuzz import fuzz
-from rapidfuzz.utils import default_process
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common.db import get_conn  # noqa: E402
+from common.db import get_conn, init_schema, run_effect  # noqa: E402
+from common.text import closeness, norm  # noqa: E402
 
 mcp = FastMCP("inventory")
 
-MIN_SCORE = 60  # overall match threshold
-WORD_MIN = 75  # a single query word must be at least this close to a product word to count
+MIN_SCORE = 65  # two of three words known is enough, one of two is not
 
 
 class LineItem(TypedDict):
@@ -25,33 +23,22 @@ class LineItem(TypedDict):
     qty: int
 
 
-def _norm(s: str | None) -> str:
-    return default_process(s or "")
+def _fields(p: dict) -> list[str]:
+    """Everything a customer may call this product, normalised."""
+    words = [p["name"], p["brand"], p["category"], *(p["aliases"] or "").split(","), *(p["aliases_hi"] or "").split(",")]
+    return [f for f in map(norm, words) if f]
 
 
-def _aliases(p: dict) -> list[str]:
-    return [a for a in (_norm(x) for x in (p["aliases"] or "").split(",")) if a]
-
-
-def _phrase_score(q: str, fields: list[str]) -> float:
-    """WRatio of the whole query vs each field of similar length. Very short or very long fields
-    are skipped: WRatio's partial matching would let "tea" match "iphone charger" or "pen"
-    match "lay s magic masala 52g". Long names are covered by _word_score instead."""
-    return max(
-        (fuzz.WRatio(q, f, processor=None) for f in fields if 0.6 * len(q) <= len(f) <= 1.7 * len(q)),
-        default=0.0,
-    )
-
-
-def _word_score(q_words: list[str], fields: list[str]) -> float:
-    """Average over query words of the best typo-tolerant match against any product word.
-    Rewards covering every word, so "amul doodh" prefers Amul milk over other milk."""
+def _score(q: str, fields: list[str]) -> float:
+    """Best of: the whole query against a whole field, or the average over the query's words of the best match
+    with any product word. Averaging rewards covering every word, so "amul doodh" prefers Amul milk, and
+    "amul butter" (one known word of two) stays below MIN_SCORE."""
+    if q in fields:
+        return 100.0
     vocab = {w for f in fields for w in f.split()} | set(fields)
-    total = 0.0
-    for w in q_words:
-        best = max(fuzz.ratio(w, v, processor=None) for v in vocab)
-        total += best if best >= WORD_MIN else 0.0
-    return total / len(q_words)
+    words = q.split()
+    return max(max(closeness(q, f) for f in fields),
+               sum(max(closeness(w, v) for v in vocab) for w in words) / len(words))
 
 
 def _card(p: dict, score: float | None = None) -> dict:
@@ -71,29 +58,20 @@ def _card(p: dict, score: float | None = None) -> dict:
 
 @mcp.tool()
 def search_products(query: str, limit: int = 3) -> dict:
-    """Find products matching a customer's words. Handles Hinglish and typos
-    (e.g. "doodh" -> milk, "maggie" -> Maggi, "cheeni" -> sugar, "sabun" -> soap).
+    """Find products matching a customer's words, in Roman or Devanagari script. Handles Hinglish and typos
+    (e.g. "doodh" or "दूध" -> milk, "maggie" -> Maggi, "cheeni" -> sugar, "sabun" -> soap).
     Call this once per item the customer asks for, with just the item words (no quantity).
     Returns {"query", "matches": [{product_id, name, price, unit, stock, in_stock, category, score}]},
     best match first. score is 0-100: 100 = exact alias/name match, 80+ = confident,
     below 80 = weak guess (ask the customer to confirm). Empty matches = not sold here.
     """
-    q = _norm(query)
+    q = norm(query)
     if not q:
         return {"query": query, "matches": []}
     with get_conn() as conn:
         products = conn.execute("SELECT * FROM products").fetchall()
 
-    q_words = q.split()
-    scored = []
-    for p in products:
-        fields = [_norm(p["name"]), _norm(p["brand"]), _norm(p["category"]), *_aliases(p)]
-        if q in fields:
-            score = 100.0
-        else:
-            score = max(_phrase_score(q, fields), _word_score(q_words, fields))
-        if score >= MIN_SCORE:
-            scored.append((score, p))
+    scored = [(s, p) for p in products if (s := _score(q, _fields(p))) >= MIN_SCORE]
 
     # Best score first; among ties, prefer items that are in stock.
     scored.sort(key=lambda sp: (sp[0], sp[1]["stock"] > 0, sp[1]["stock"]), reverse=True)
@@ -144,8 +122,10 @@ def suggest_alternatives(product_id: int, limit: int = 2) -> dict:
 
 
 @mcp.tool()
-def deduct_stock(items: list[LineItem]) -> dict:
+def deduct_stock(items: list[LineItem], bill_id: int | None = None) -> dict:
     """Reduce stock after a bill is confirmed. items = [{"product_id": int, "qty": int}].
+    Pass the bill_id: stock is then deducted once per bill, and a repeat call returns the first result
+    with "repeated": true.
     All-or-nothing: if any item is unknown or short on stock, nothing is deducted and
     {"ok": false, "error", "problems": [...]} is returned.
     On success returns {"ok": true, "updated": [{product_id, name, stock}],
@@ -161,13 +141,8 @@ def deduct_stock(items: list[LineItem]) -> dict:
     if not want:
         return {"ok": False, "error": "no items", "problems": []}
 
-    conn = get_conn()
-    try:
-        conn.execute("BEGIN IMMEDIATE")  # lock so check + update are atomic
-        ids = list(want)
-        rows = conn.execute(
-            f"SELECT * FROM products WHERE id IN ({','.join('?' * len(ids))})", ids
-        ).fetchall()
+    def work(conn) -> dict:
+        rows = conn.execute(f"SELECT * FROM products WHERE id IN ({','.join('?' * len(want))})", list(want)).fetchall()
         by_id = {r["id"]: r for r in rows}
         problems = []
         for pid, qty in want.items():
@@ -177,26 +152,20 @@ def deduct_stock(items: list[LineItem]) -> dict:
             elif p["stock"] < qty:
                 problems.append({"product_id": pid, "name": p["name"], "requested": qty, "available": p["stock"]})
         if problems:
-            conn.rollback()
             return {"ok": False, "error": "insufficient stock or unknown product; nothing deducted", "problems": problems}
 
         conn.executemany("UPDATE products SET stock = stock - ? WHERE id = ?", [(q, pid) for pid, q in want.items()])
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+        updated, low = [], []
+        for pid, qty in want.items():
+            p = by_id[pid]
+            new_stock = p["stock"] - qty
+            updated.append({"product_id": pid, "name": p["name"], "stock": new_stock})
+            if new_stock <= p["reorder_level"]:
+                low.append({"product_id": pid, "name": p["name"], "stock": new_stock, "reorder_level": p["reorder_level"],
+                            "supplier_id": p["supplier_id"], "reorder_qty": p["reorder_qty"]})
+        return {"ok": True, "updated": updated, "low_stock_after": low}
 
-    updated, low = [], []
-    for pid, qty in want.items():
-        p = by_id[pid]
-        new_stock = p["stock"] - qty
-        updated.append({"product_id": pid, "name": p["name"], "stock": new_stock})
-        if new_stock <= p["reorder_level"]:
-            low.append({"product_id": pid, "name": p["name"], "stock": new_stock, "reorder_level": p["reorder_level"],
-                        "supplier_id": p["supplier_id"], "reorder_qty": p["reorder_qty"]})
-    return {"ok": True, "updated": updated, "low_stock_after": low}
+    return run_effect(bill_id, "deduct_stock", work)
 
 
 @mcp.tool()
@@ -214,4 +183,5 @@ def get_low_stock() -> dict:
 
 
 if __name__ == "__main__":
+    init_schema()  # a DB made by an older version gets its missing tables and columns
     mcp.run(transport="stdio")
