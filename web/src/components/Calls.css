@@ -1,0 +1,4 @@
+.calls { flex: none; height: 40px; display: flex; align-items: center; gap: 20px; padding-left: var(--gutter); background: var(--ink); color: var(--paper); font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.calls strong { flex: none; }
+.calls ol { display: flex; gap: 20px; min-width: 0; overflow: hidden; }
+.calls .bad { text-decoration: underline wavy var(--red); }

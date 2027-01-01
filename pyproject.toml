@@ -8,7 +8,6 @@ dependencies = [
     "mcp[cli]>=1.20,<2",
     "openai",
     "rapidfuzz",
-    "streamlit",
     "python-dotenv",
     "voqalize-agent-sdk==0.19.0",
     "fastapi>=0.170.9",
@@ -24,3 +23,5 @@ dev = [
     "playwright>=1.65.3",
     "pytest>=9.2.0",
 ]
+# The old typed app in legacy/: uv run --group legacy streamlit run legacy/app.py
+legacy = ["streamlit"]

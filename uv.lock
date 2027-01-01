@@ -457,7 +457,6 @@ dependencies = [
     { name = "openai" },
     { name = "python-dotenv" },
     { name = "rapidfuzz" },
-    { name = "streamlit" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "voqalize-agent-sdk" },
 ]
@@ -466,6 +465,9 @@ dependencies = [
 dev = [
     { name = "playwright" },
     { name = "pytest" },
+]
+legacy = [
+    { name = "streamlit" },
 ]
 
 [package.metadata]
@@ -476,7 +478,6 @@ requires-dist = [
     { name = "openai" },
     { name = "python-dotenv" },
     { name = "rapidfuzz" },
-    { name = "streamlit" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.56.0" },
     { name = "voqalize-agent-sdk", specifier = "==0.19.0" },
 ]
@@ -486,6 +487,7 @@ dev = [
     { name = "playwright", specifier = ">=1.65.3" },
     { name = "pytest", specifier = ">=9.2.0" },
 ]
+legacy = [{ name = "streamlit" }]
 
 [[package]]
 name = "loguru"

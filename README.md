@@ -15,14 +15,15 @@
 | 7 | Flag low stock | `inventory.get_low_stock` (+ `low_stock_after` from `deduct_stock`) |
 | 8 | Draft supplier reorder messages | `supplier.draft_reorder_message` (WhatsApp `wa.me` link; never sent) |
 
-The LLM never computes prices, totals or stock: servers do, and the LLM only picks tools and phrases the reply.
+The LLM never computes prices, totals or stock: the servers do. In the web app the LLM only turns a sentence into items and quantities; code picks the tools and every reply is a template.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    UI["Streamlit UI<br/>app.py: Counter + Store dashboard"] --> H["Agent host<br/>agent/host.py<br/>(MCP client + LLM tool loop)"]
-    H <-->|"OpenAI-compatible API"| LLM["Groq: qwen3.8-27b → gpt-oss-20b → gpt-oss-120b<br/>fallback: Gemini gemma-4-31b-it"]
+    UI["Counter page<br/>web/ (React)"] -->|"HTTP, one process"| S["server/main.py<br/>(FastAPI)"]
+    S --> H["Turn engine<br/>agent/engine.py<br/>(MCP client)"]
+    H <-->|"at most one call per sentence"| LLM["Groq: gpt-oss-20b → gpt-oss-120b<br/>fallback: Gemini gemma-4-31b-it"]
     H -->|stdio| INV["inventory"]
     H -->|stdio| BIL["billing"]
     H -->|stdio| CUS["customer_memory"]
@@ -30,38 +31,49 @@ flowchart LR
     INV & BIL & CUS & SUP --> DB[("SQLite<br/>data/kirana.db")]
 ```
 
-Two-phase order: the LLM builds a **draft** bill; the customer's "haan" triggers a **deterministic** confirm workflow in the host (no LLM, so stock and money changes can't be hallucinated).
+Two-phase order: a sentence makes a **draft** bill; the customer's "haan" starts a **deterministic** confirm workflow (no LLM, so stock and money changes can't be hallucinated).
 
 ```mermaid
 sequenceDiagram
     actor C as Rohan (customer)
-    participant H as Agent host
+    participant H as Turn engine
     participant L as LLM
     participant M as MCP servers
     C->>H: "Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha"
-    H->>M: customer_memory.get_purchase_history (prefetch)
-    H->>L: prompt + memory + tools
-    L->>M: inventory.search_products("Maggi"), ("doodh")
-    L->>M: customer_memory.get_last_purchased("biscuit") → Good Day Cashew
-    L->>M: inventory.suggest_alternatives(Amul, stock 0) → Mother Dairy
-    L->>M: billing.create_draft_bill → bill_text, total
-    H-->>C: bill + "Amul khatam, Mother Dairy daal diya" + "pichli baar wala Good Day Cashew" + "Chalega?"
+    H->>L: the sentence
+    L-->>H: JSON: Maggi 2, doodh 1, biscuit "last time"
+    H->>M: inventory.search_products("Maggi"), ("doodh")
+    H->>M: customer_memory.get_last_purchased("biscuit") → Good Day Cashew
+    H->>M: inventory.suggest_alternatives(Amul, stock 0) → Mother Dairy
+    H->>M: billing.create_draft_bill → lines, total
+    H-->>C: bill + "Amul khatam hai, Mother Dairy daal diya. Kul ₹85, pakka kar doon?"
     C->>H: "haan"
     H->>M: billing.confirm_bill → inventory.deduct_stock → customer_memory.record_purchase
     H->>M: inventory.get_low_stock → supplier.draft_reorder_message
-    H-->>C: thanks + total + "Owner note: low stock: Maggi (3 left)… Reorder draft ready"
+    H-->>C: thanks + total; the page shows the stock left and the reorder drafts
 ```
 
-### Turn engine (for the voice agent, in progress)
+### Turn engine
 
-The voice mode will not use the LLM tool loop above. `agent/engine.py` takes one sentence and returns speech and screen actions:
+Typing and voice both use it. `agent/engine.py` takes one sentence and returns speech and screen actions:
 
 1. `agent/parser.py` turns the sentence into JSON (intent, items, quantities). Pure "haan" or "cancel" needs no LLM, everything else one call, and rules take over if no model answers.
    Questions about a product ("Maggi hai kya?", "how much is the bread?") need no LLM either: the agent answers with price and stock and offers it, and "haan" adds it.
 2. The engine picks products, swaps what is out of stock, and makes, changes and confirms bills in code, through the MCP servers. Measures are rounded up to whole packs (half a kilo of sugar is one 1 kg pack), and the agent says so.
 3. `agent/phrases.py` holds every reply as a template: Hindi in Devanagari with numbers as words to speak, and Hinglish or English with digits for the screen.
 
-Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left. The web page is not built yet.
+Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left.
+### Counter page
+
+`web/` is the page the customer and the shopkeeper look at: the shelf on the left, the paper bill (parchi) on the right. It is React and TypeScript with plain CSS, and its fonts are bundled, so nothing loads from the internet.
+
+- Pick a customer, type an order, and the bill builds itself. Swaps, "last time" and "usual" are marked on the bill lines. Change amounts with − and +, or remove a line.
+- After confirming, the page lists the stock left, and a link for each drafted supplier message.
+- The key **M** (press Esc first if you are typing) shows the MCP tool calls behind each turn. The gear resets the demo data and asks for the demo key, which is kept in memory only.
+- Everything the server sends goes through one reducer (`web/src/state/reducer.ts`), and the same action delivered twice changes nothing.
+- Not built yet: the microphone button and the Store page.
+
+`npm --prefix web test` tests the reducer. `npm --prefix web run shots` runs the page in Chromium against recorded server answers and saves every screen in three sizes to `web/e2e/shots/` (the first time, run `npx playwright install chromium` in `web/`).
 
 ### Web server
 
@@ -82,7 +94,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 ### Voice (in progress)
 
-`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. To talk to it before the web page exists, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
+`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
 
 ## MCP tools
 
@@ -119,7 +131,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 ## Setup
 
-Needs Python 3.12, [uv](https://docs.astral.sh/uv/), and free API keys from [Groq](https://console.groq.com/keys) and [Google AI Studio](https://aistudio.google.com/apikey) (fallback).
+Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node.js 22.12 or newer, and free API keys from [Groq](https://console.groq.com/keys) and [Google AI Studio](https://aistudio.google.com/apikey) (fallback).
 
 ```bash
 ./run.sh          # first run creates .env: add the two keys, then run again
@@ -131,30 +143,32 @@ Or step by step:
 uv sync
 cp .env.example .env                    # fill OPENAI_API_KEY (Groq) and FALLBACK_API_KEY (Gemini)
 uv run python scripts/reset_demo.py     # drop + reseed demo data
-uv run streamlit run app.py
+make run                                # build the page, then serve http://localhost:8000
 ```
+
+The older typed Streamlit app is in `legacy/`, with its own LLM tool loop (`agent/host.py`): `uv run --group legacy streamlit run legacy/app.py`.
 
 Tests: `uv run pytest -q` (servers, parser rules, phrases and engine; no LLM). End-to-end against the real LLMs: `E2E=1 uv run pytest tests/test_e2e_demo.py -v`.
 
 ## Demo script
 
-Select **Rohan Sharma** in the sidebar, then type:
+Open http://localhost:8000, choose **Rohan Sharma**, then type:
 
 1. `Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha`
-   → draft bill: 2 Maggi, Mother Dairy (Amul is out of stock), Good Day Cashew (his last biscuit). Open "🔧 MCP tool calls".
-2. `haan`
-   → confirmed, stock deducted, purchase saved, owner note: low stock Maggi + Amul, reorder drafts ready.
-3. Open the **Supplier drafts** tab → WhatsApp drafts for Gupta Distributors and Sharma Dairy.
+   → draft bill: 2 Maggi, Mother Dairy (Amul is out of stock), Good Day Cashew (his last biscuit). Press Esc, then M, to see the tool calls.
+2. `haan`, or the Confirm button
+   → confirmed, stock deducted, purchase saved, 2 reorder messages ready.
+3. Open **Sharma Dairy** or **Gupta Distributors** under the bill → the drafted WhatsApp message.
 
 Then switch to **Priya Iyer**: `ek kilo cheeni aur do ande`, then `haan`.
 Then **Abdul Khan**: `2 Maggi aur ek Parle-G dena`, then `biscuit hata do`.
-Then **Walk-in (new)**: `Bhaiya 1 Parle-G`. No memory line, because there's no history.
+Then the new customer: `Bhaiya 1 Parle-G`. Nothing is marked "usual", because there's no history.
 
-Click **Reset demo data** in the sidebar to start over.
+To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the server and run `make reset`.
 
 ## Assumptions
 
-- The customer picked in the sidebar stands in for the customer's WhatsApp number (in production the number would identify them).
+- The customer picked on the page stands in for the customer's WhatsApp number (in production the number would identify them).
 - Supplier messages are **drafted, never sent**: the owner taps the `wa.me` link, picks the supplier and sends.
 - Prices are tax-inclusive MRP; no GST breakup.
 - All products, customers, suppliers and purchase history are seeded demo data (`scripts/seed.py`).
@@ -173,8 +187,13 @@ Click **Reset demo data** in the sidebar to start over.
 | `openai` Python client | used only as an OpenAI-compatible client for the endpoints above | Apache 2.0 |
 | SQLite | database | public domain |
 | rapidfuzz | fuzzy Hinglish product matching | MIT |
-| Streamlit, pandas | UI | Apache 2.0, BSD |
+| FastAPI, uvicorn | web server | MIT, BSD |
+| React, Vite, TypeScript | the page and its build | MIT, MIT, Apache 2.0 |
+| motion, lucide-react | animation, icons | MIT, ISC |
+| Baloo 2, Mukta (Fontsource) | fonts | SIL OFL 1.1 |
+| Vitest, Playwright | page tests and screenshots | MIT, Apache 2.0 |
+| Streamlit | the older UI in `legacy/` | Apache 2.0 |
 | python-dotenv, pytest | config, tests | BSD, MIT |
 | Claude Code | AI coding assistant used to write the code | — |
 
-All code was written on 2026-12-10.
+All code was written from 2026-12-10 on.

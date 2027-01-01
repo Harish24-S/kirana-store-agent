@@ -1,0 +1,121 @@
+// How the page behaves when it is used, with the same recorded answers as the screenshots.
+import { expect, test } from "@playwright/test";
+import { DEMO, mockApi, recorded, say, start } from "./mock";
+
+test.use({ viewport: { width: 1280, height: 720 } });
+
+test("the demo: order, confirm, next customer", async ({ page }) => {
+  const away: string[] = [];
+  page.on("request", (r) => !r.url().startsWith("http://127.0.0.1:4179") && !r.url().startsWith("data:") && away.push(r.url()));
+  const mock = await mockApi(page);
+  await start(page);
+  await page.getByRole("button", { name: DEMO }).click(); // the example on the empty bill
+  await expect(page.getByText("Amul khatam, isliye")).toBeVisible();
+  await page.getByRole("button", { name: "Confirm ₹85" }).click();
+  await expect(page.getByRole("img", { name: /Pakka/ })).toBeVisible();
+  await expect(page.getByText("2 reorder messages ready")).toBeVisible();
+  expect(mock.seen.filter((s) => s.path === "/api/turn").map((s) => s.body.text)).toEqual([DEMO, "haan, confirm kar do"]);
+  await page.getByRole("button", { name: "Next customer" }).click();
+  await expect(page.getByText("Who's at the counter?")).toBeVisible();
+  expect(away).toEqual([]); // nothing loads from the internet
+});
+
+test("the customer's line is there at once, and Send waits", async ({ page }) => {
+  await mockApi(page, { turns: [{ body: recorded.order, wait: 1500 }] });
+  await start(page);
+  await say(page, DEMO);
+  await expect(page.locator(".from-customer")).toHaveText(DEMO, { timeout: 500 });
+  await expect(page.locator(".status")).toHaveText("One moment");
+  await expect(page.getByRole("button", { name: "Confirm ₹85" })).toBeVisible();
+});
+
+test("two quick taps on + ask for two more, and the old total in the reply goes", async ({ page }) => {
+  const mock = await mockApi(page);
+  await start(page);
+  await say(page, DEMO);
+  await page.getByRole("button", { name: "One Maggi Noodles more" }).dblclick();
+  await expect(page.locator(".reply")).toHaveText("Bill badal gaya. Kul ₹99.");
+  await expect.poll(() => mock.seen.filter((s) => s.path === "/api/tap").map((s) => s.body.payload.qty)).toEqual([3, 4]);
+});
+
+test("a failed turn keeps the bill, and Try again sends the same words", async ({ page }) => {
+  const mock = await mockApi(page, { turns: [{ body: recorded.order }, { status: 500, body: { error: "server_error", message: "Something went wrong. Please try again." } }, { body: recorded.confirm }] });
+  await start(page);
+  await say(page, DEMO);
+  await page.getByRole("button", { name: "Confirm ₹85" }).click();
+  await expect(page.getByRole("alert")).toContainText("Something went wrong");
+  await expect(page.getByText("Mother Dairy Toned Milk", { exact: false }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("What just happened")).toBeVisible();
+  expect(mock.seen.at(-1)!.body.text).toBe("haan, confirm kar do");
+});
+
+test("a server that wakes up: the page opens by itself", async ({ page }) => {
+  const mock = await mockApi(page, { down: true });
+  await page.goto("/");
+  await expect(page.getByText("Dukaan khul rahi hai, one minute")).toBeVisible();
+  mock.down = false;
+  await expect(page.getByText("Who's at the counter?")).toBeVisible({ timeout: 5000 });
+  expect(mock.seen.some((s) => s.path === "/healthz")).toBe(true);
+});
+
+test("a session that is over starts again for the same customer", async ({ page }) => {
+  await mockApi(page, { turns: [{ status: 404, body: { error: "session_gone", message: "This session has ended. Please start again." } }] });
+  await start(page);
+  await say(page, DEMO);
+  await page.getByRole("button", { name: "Start again" }).click();
+  await expect(page.locator(".reply")).toHaveText("Namaste Rohan ji, aaj kya de doon?");
+});
+
+test("offline is said, and M shows the calls but not while typing", async ({ page, context }) => {
+  await mockApi(page);
+  await start(page);
+  await page.keyboard.press("m");
+  await expect(page.getByLabel("Type the order")).toHaveValue("m");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("m");
+  await expect(page.getByLabel("MCP calls")).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText("No internet right now")).toBeVisible();
+});
+
+test("reset asks for the key once, and keeps it nowhere but in memory", async ({ page }) => {
+  await mockApi(page);
+  await start(page);
+  const open = async () => {
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Reset demo" }).click();
+  };
+  await open();
+  await expect(page.getByLabel("Demo key")).toBeFocused();
+  await page.keyboard.type("wrong");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("Wrong or missing key.");
+  await page.getByLabel("Demo key").fill("test-key");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Who's at the counter?")).toBeVisible();
+  await open();
+  await expect(page.getByLabel("Demo key")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]))).not.toContain("test-key");
+});
+
+test("with reduced motion the bill is complete at once", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockApi(page);
+  await start(page);
+  await say(page, DEMO);
+  await expect(page.getByText("Amul khatam, isliye")).toBeVisible({ timeout: 700 });
+});
+
+for (const [width, height] of [[1024, 768], [820, 1180], [1920, 1080], [360, 640]]) {
+  test(`other screens: ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockApi(page);
+    await start(page);
+    await say(page, DEMO);
+    await expect(page.getByText("Amul khatam, isliye")).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: `e2e/shots/other-${width}.png` });
+    expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height]);
+  });
+}

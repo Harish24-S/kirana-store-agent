@@ -1,0 +1,3 @@
+.flash { padding: 0 4px; margin: 0 -4px; border-radius: 3px; }
+.flash.on { animation: flash 1.2s ease-out; }
+@keyframes flash { 0%, 60% { background: var(--turmeric); color: var(--ink); } 100% { background: transparent; } }

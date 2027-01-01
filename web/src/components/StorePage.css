@@ -1,0 +1,3 @@
+.store { display: grid; place-content: center; gap: 8px; padding: var(--gutter); text-align: center; }
+.store h2 { font-size: 36px; }
+.store p { max-width: 34em; color: var(--muted); font-size: 20px; }

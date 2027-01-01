@@ -1,0 +1,153 @@
+// The only place where the page's state changes. Actions come from typing today and from a call later: both look the same.
+// Applying an action twice changes nothing: the second time returns the very same state object.
+import type { Bill, PageEvent, Product, ScreenAction, State } from "./types";
+
+const KEPT_CALLS = 60;
+
+export const initial: State = {
+  products: [],
+  customers: [],
+  bill: null,
+  done: null,
+  captions: [],
+  replyStale: false,
+  focus: [],
+  swaps: {},
+  calls: [],
+  callCount: 0,
+  cards: {},
+  view: "counter",
+  ready: false,
+  serverDown: false,
+  online: true,
+  customer: null,
+  session: null,
+  waiting: null,
+  problem: null,
+  lang: "hi",
+  showCalls: false,
+};
+
+/** A new customer, or nobody yet. The shop, the language and the strip of calls stay. */
+const cleared = {
+  bill: null,
+  done: null,
+  captions: [],
+  replyStale: false,
+  focus: [],
+  swaps: {},
+  session: null,
+  waiting: null,
+  problem: null,
+} satisfies Partial<State>;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function withStock(products: Product[], stock: { product_id: number; stock: number }[]): Product[] {
+  const left = new Map(stock.map((s) => [s.product_id, s.stock]));
+  if (!products.some((p) => left.has(p.id) && left.get(p.id) !== p.stock)) return products;
+  return products.map((p) => (left.has(p.id) ? { ...p, stock: left.get(p.id)! } : p));
+}
+
+function withFocus(s: State, product_id: number, state: State["focus"][number]["state"]): State["focus"] {
+  const now = s.focus.find((f) => f.product_id === product_id);
+  if (now?.state === state) return s.focus;
+  return [...s.focus.filter((f) => f.product_id !== product_id), { product_id, state }];
+}
+
+function billUpdated(s: State, bill: Bill | null): State {
+  // "No open bill" does not take the confirmed bill off the counter, and its old draft does not come back
+  if (same(s.bill, bill) || (bill && s.done?.bill.bill_id === bill.bill_id)) return s;
+  return { ...s, bill, done: bill ? null : s.done, swaps: bill ? s.swaps : {}, replyStale: true };
+}
+
+function applyAction(s: State, a: ScreenAction): State {
+  switch (a.command) {
+    case "bill_updated":
+      return billUpdated(s, a.payload.bill);
+
+    case "item_focus": {
+      const { product_id, state } = a.payload;
+      const focus = withFocus(s, product_id, state);
+      const products = state === "out_of_stock" ? withStock(s.products, [{ product_id, stock: 0 }]) : s.products;
+      return focus === s.focus && products === s.products ? s : { ...s, focus, products };
+    }
+
+    case "item_swapped": {
+      const swap = a.payload;
+      const first = { ...s, focus: withFocus(s, swap.from_id, "out_of_stock") };
+      const focus = withFocus(first, swap.to_id, "found");
+      const products = withStock(s.products, [{ product_id: swap.from_id, stock: 0 }]);
+      if (focus === s.focus && products === s.products && same(s.swaps[swap.to_id], swap)) return s;
+      return { ...s, focus, products, swaps: { ...s.swaps, [swap.to_id]: swap } };
+    }
+
+    case "order_confirmed": {
+      if (same(s.done, a.payload)) return s;
+      const products = withStock(s.products, [...a.payload.low, ...a.payload.stock]);
+      return { ...s, done: a.payload, bill: null, products };
+    }
+
+    case "view_changed":
+      return s.view === a.payload.view ? s : { ...s, view: a.payload.view };
+
+    case "store_card":
+      return same(s.cards[a.payload.kind], a.payload) ? s : { ...s, cards: { ...s.cards, [a.payload.kind]: a.payload } };
+
+    case "caption": {
+      if (a.id && s.captions.slice(0, -1).some((c) => c.id === a.id)) return s;
+      const last = s.captions.at(-1);
+      if (last?.who === a.payload.who && last.text === a.payload.text) return s.replyStale ? { ...s, replyStale: false } : s;
+      const captions = [...s.captions, a.id ? { ...a.payload, id: a.id } : a.payload];
+      // A new sentence from the customer: whatever was lifted on the shelf goes back
+      return { ...s, captions, replyStale: false, focus: a.payload.who === "customer" ? [] : s.focus };
+    }
+
+    case "tool_called": {
+      if (a.id && s.calls.some((c) => c.id === a.id)) return s;
+      const call = { ...a.payload, id: a.id ?? `n${s.callCount}` };
+      return { ...s, calls: [...s.calls, call].slice(-KEPT_CALLS), callCount: s.callCount + 1 };
+    }
+
+    default: // an action this page does not know yet
+      return s;
+  }
+}
+
+function applyPage(s: State, e: PageEvent): State {
+  switch (e.page) {
+    case "loaded":
+      return { ...s, ready: true, serverDown: false, products: e.data.products, customers: e.data.customers };
+    case "server_down":
+      return { ...s, serverDown: true };
+    case "server_up":
+      return { ...s, serverDown: false };
+    case "online":
+      return s.online === e.online ? s : { ...s, online: e.online };
+    case "opening":
+      return { ...s, ...cleared, customer: e.customer, waiting: "sending" };
+    case "opened":
+      return { ...s, session: e.session, waiting: null };
+    case "sending":
+      return { ...s, waiting: "sending", problem: null };
+    case "slow":
+      return s.waiting ? { ...s, waiting: "slow" } : s;
+    case "settled":
+      return { ...s, waiting: null };
+    case "failed":
+      // Without a session the customer could not be opened: back to the question who is here
+      return { ...s, waiting: null, problem: e.problem, customer: s.session ? s.customer : null };
+    case "pick_customer":
+      return { ...s, ...cleared, customer: null };
+    case "shop_reset":
+      return { ...s, ...cleared, customer: null, calls: [], callCount: 0, cards: {}, view: "counter" };
+    case "lang":
+      return { ...s, lang: e.lang };
+    case "calls":
+      return { ...s, showCalls: e.show };
+  }
+}
+
+export function reducer(s: State, e: ScreenAction | PageEvent): State {
+  return "page" in e ? applyPage(s, e) : applyAction(s, e);
+}

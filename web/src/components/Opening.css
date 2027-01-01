@@ -1,0 +1,9 @@
+.opening { display: grid; place-content: center; justify-items: center; gap: 20px; padding: var(--gutter); text-align: center; }
+.opening h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; }
+.opening p { color: var(--muted); font-size: 20px; }
+/* A shop shutter, going up */
+.shutter { width: 220px; height: 150px; border: 8px solid var(--shelf); border-bottom-width: 12px; border-radius: 6px 6px 0 0; background: var(--ink); overflow: hidden; }
+.shutter div { height: 100%; display: grid; grid-template-rows: repeat(8, 1fr); background: var(--panel); animation: shutter 3s ease-in-out infinite alternate; }
+.shutter i { border-bottom: 2px solid var(--line); }
+@keyframes shutter { from { transform: translateY(0); } to { transform: translateY(-62%); } }
+@media (prefers-reduced-motion: reduce) { .shutter div { animation: none; transform: translateY(-40%); } }

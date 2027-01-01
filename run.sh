@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command demo: install deps, reset the demo DB, start the Streamlit UI.
+# One-command demo: install deps, reset the demo DB, build the page and start the web app on http://localhost:8000.
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ ! -f .env ]; then
@@ -9,4 +9,4 @@ if [ ! -f .env ]; then
 fi
 uv sync
 uv run python scripts/reset_demo.py
-uv run streamlit run app.py
+make run

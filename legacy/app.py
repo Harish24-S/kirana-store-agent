@@ -1,5 +1,5 @@
 """Kirana Saathi: Streamlit app with two pages, Counter (chat agent) and Store dashboard (SQLite only).
-uv run streamlit run app.py"""
+uv run --group legacy streamlit run legacy/app.py"""
 import asyncio
 import json
 import re
@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from agent.host import KiranaAgent, _clean_tool_name  # noqa: E402

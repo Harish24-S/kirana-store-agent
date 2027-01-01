@@ -1,0 +1,57 @@
+// The server's answers, recorded from the real one with PARSER_MODE=rules. Nothing here reaches a server or a model.
+import type { Page, Route } from "@playwright/test";
+import recorded from "./recorded.json" with { type: "json" };
+
+type Reply = { status?: number; body: unknown; wait?: number } | "down";
+export interface Mock {
+  /** What the next turns answer, in order. */
+  turns: Reply[];
+  /** Answers every tap. */
+  tap: (body: { event: string; payload: { qty?: number } }) => Reply;
+  down: boolean;
+  seen: { path: string; body: any }[];
+}
+export { recorded };
+
+export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<Mock> {
+  const mock: Mock = {
+    turns: [{ body: recorded.order }, { body: recorded.confirm }],
+    tap: () => ({ body: recorded.tap }),
+    down: false,
+    seen: [],
+    ...change,
+  };
+  const answer = async (route: Route, reply: Reply) => {
+    if (reply === "down") return route.abort("connectionrefused");
+    if (reply.wait) await new Promise((r) => setTimeout(r, reply.wait));
+    await route.fulfill({ status: reply.status ?? 200, json: reply.body }).catch(() => {});
+  };
+  await page.route(/\/(api\/|healthz)/, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = route.request().postDataJSON();
+    mock.seen.push({ path, body });
+    if (mock.down) return answer(route, "down");
+    if (path === "/healthz") return answer(route, { body: { ok: true, voice: "off" } });
+    if (path === "/api/bootstrap") return answer(route, { body: recorded.bootstrap });
+    if (path === "/api/session") return answer(route, { body: recorded.session });
+    if (path === "/api/turn") return answer(route, mock.turns.shift() ?? { body: recorded.order });
+    if (path === "/api/tap") return answer(route, mock.tap(body));
+    if (path === "/api/reset") {
+      const good = route.request().headers()["x-demo-key"] === "test-key";
+      return answer(route, good ? { body: { ok: true } } : { status: 403, body: { error: "forbidden", message: "Wrong or missing key." } });
+    }
+    return answer(route, { status: 404, body: { error: "not_found", message: "Not found." } });
+  });
+  return mock;
+}
+
+export const DEMO = recorded.order.actions[0].payload.text!;
+export async function start(page: Page, customer = "Rohan Sharma") {
+  await page.goto("/");
+  await page.getByRole("button", { name: customer }).click();
+  await page.getByText("Namaste Rohan ji").waitFor();
+}
+export async function say(page: Page, text: string) {
+  await page.getByLabel("Type the order").fill(text);
+  await page.keyboard.press("Enter");
+}

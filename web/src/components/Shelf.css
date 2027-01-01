@@ -1,0 +1,22 @@
+/* Boards from wall to wall. All 34 products fit on a 1280px screen; wider screens make them larger. */
+.shelf { flex: none; container-type: inline-size; padding: 0 8px 12px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.shelf-row { position: relative; min-width: 0; }
+.shelf-row::before { content: ""; position: absolute; inset: auto 0 0; height: calc(var(--u) * 24); background: var(--shelf); box-shadow: 0 4px 0 var(--shade); }
+.shelf { --u: 1px; }
+.shelf-row { --u: max(1px, min(100cqw / 728, (100dvh - 470px) / 250)); }
+.board {
+  position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 10px 8px 0; margin-top: -10px; /* room for a pack that is lifted */
+  overflow: auto hidden; scrollbar-width: none;
+}
+.board::-webkit-scrollbar { display: none; }
+.board ul { display: flex; gap: 3px; flex: none; }
+
+@media (min-height: 820px) and (min-width: 901px) { .shelf { gap: 26px; } }
+
+@media (max-width: 900px) {
+  .shelf { display: flex; gap: 0; padding: 0 0 8px; overflow-x: auto; scrollbar-width: none; container-type: normal; }
+  .shelf::-webkit-scrollbar { display: none; }
+  .shelf-row { --u: 1px; flex: none; }
+  .board { gap: 14px; overflow: visible; margin-top: 0; }
+  .board ul { gap: 6px; }
+}

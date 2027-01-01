@@ -1,0 +1,1074 @@
+{
+ "bootstrap": {
+  "customers": [
+   {
+    "id": 1,
+    "name": "Rohan Sharma",
+    "type": "regular",
+    "last_visit": "2026-12-27",
+    "usual_items": [
+     "Maggi Noodles",
+     "Amul Taaza Milk",
+     "Parle-G Biscuits"
+    ]
+   },
+   {
+    "id": 2,
+    "name": "Priya Iyer",
+    "type": "regular",
+    "last_visit": "2026-12-30",
+    "usual_items": [
+     "Nandini Toned Milk",
+     "Britannia Marie Gold",
+     "Modern White Bread"
+    ]
+   },
+   {
+    "id": 3,
+    "name": "Abdul Khan",
+    "type": "regular",
+    "last_visit": "2026-12-12",
+    "usual_items": [
+     "Sugar Loose",
+     "Toor Dal",
+     "Fortune Sunflower Oil"
+    ]
+   },
+   {
+    "id": 4,
+    "name": "Neha Gupta",
+    "type": "regular",
+    "last_visit": "2026-12-31",
+    "usual_items": [
+     "Mother Dairy Toned Milk",
+     "Modern White Bread",
+     "Farm Eggs"
+    ]
+   },
+   {
+    "id": 5,
+    "name": "Vikram Singh",
+    "type": "regular",
+    "last_visit": "2026-12-26",
+    "usual_items": [
+     "Farm Eggs",
+     "Harvest Gold Brown Bread",
+     "Mother Dairy Toned Milk"
+    ]
+   },
+   {
+    "id": 6,
+    "name": "Anjali Mehta",
+    "type": "regular",
+    "last_visit": "2026-12-29",
+    "usual_items": [
+     "Tata Tea Premium",
+     "Haldiram's Aloo Bhujia",
+     "Lay's Magic Masala"
+    ]
+   },
+   {
+    "id": 0,
+    "name": "Walk-in",
+    "type": "new",
+    "last_visit": null,
+    "usual_items": []
+   }
+  ],
+  "products": [
+   {
+    "id": 1,
+    "name": "Maggi 2-Minute Noodles 70g",
+    "label": "Maggi Noodles",
+    "category": "noodles",
+    "price": 14.0,
+    "stock": 5
+   },
+   {
+    "id": 2,
+    "name": "Yippee Magic Masala Noodles 70g",
+    "label": "Yippee Magic Masala Noodles",
+    "category": "noodles",
+    "price": 15.0,
+    "stock": 30
+   },
+   {
+    "id": 3,
+    "name": "Top Ramen Curry Noodles 70g",
+    "label": "Top Ramen Curry Noodles",
+    "category": "noodles",
+    "price": 15.0,
+    "stock": 12
+   },
+   {
+    "id": 4,
+    "name": "Amul Taaza Milk 500ml",
+    "label": "Amul Taaza Milk",
+    "category": "milk",
+    "price": 27.0,
+    "stock": 0
+   },
+   {
+    "id": 5,
+    "name": "Mother Dairy Toned Milk 500ml",
+    "label": "Mother Dairy Toned Milk",
+    "category": "milk",
+    "price": 27.0,
+    "stock": 20
+   },
+   {
+    "id": 6,
+    "name": "Nandini Toned Milk 500ml",
+    "label": "Nandini Toned Milk",
+    "category": "milk",
+    "price": 24.0,
+    "stock": 8
+   },
+   {
+    "id": 7,
+    "name": "Parle-G Biscuits 80g",
+    "label": "Parle-G Biscuits",
+    "category": "biscuit",
+    "price": 10.0,
+    "stock": 40
+   },
+   {
+    "id": 8,
+    "name": "Britannia Good Day Cashew 75g",
+    "label": "Britannia Good Day Cashew",
+    "category": "biscuit",
+    "price": 30.0,
+    "stock": 18
+   },
+   {
+    "id": 9,
+    "name": "Britannia Marie Gold 250g",
+    "label": "Britannia Marie Gold",
+    "category": "biscuit",
+    "price": 40.0,
+    "stock": 15
+   },
+   {
+    "id": 10,
+    "name": "Britannia Bourbon 150g",
+    "label": "Britannia Bourbon",
+    "category": "biscuit",
+    "price": 35.0,
+    "stock": 12
+   },
+   {
+    "id": 11,
+    "name": "India Gate Basmati Rice 1kg",
+    "label": "India Gate Basmati Rice",
+    "category": "rice",
+    "price": 150.0,
+    "stock": 10
+   },
+   {
+    "id": 12,
+    "name": "Sona Masoori Rice 5kg",
+    "label": "Sona Masoori Rice",
+    "category": "rice",
+    "price": 350.0,
+    "stock": 6
+   },
+   {
+    "id": 13,
+    "name": "Aashirvaad Whole Wheat Atta 5kg",
+    "label": "Aashirvaad Whole Wheat Atta",
+    "category": "atta",
+    "price": 260.0,
+    "stock": 8
+   },
+   {
+    "id": 14,
+    "name": "Pillsbury Chakki Fresh Atta 5kg",
+    "label": "Pillsbury Chakki Fresh Atta",
+    "category": "atta",
+    "price": 245.0,
+    "stock": 4
+   },
+   {
+    "id": 15,
+    "name": "Toor Dal 1kg",
+    "label": "Toor Dal",
+    "category": "dal",
+    "price": 160.0,
+    "stock": 12
+   },
+   {
+    "id": 16,
+    "name": "Moong Dal 1kg",
+    "label": "Moong Dal",
+    "category": "dal",
+    "price": 140.0,
+    "stock": 9
+   },
+   {
+    "id": 17,
+    "name": "Chana Dal 1kg",
+    "label": "Chana Dal",
+    "category": "dal",
+    "price": 110.0,
+    "stock": 7
+   },
+   {
+    "id": 18,
+    "name": "Fortune Sunflower Oil 1L",
+    "label": "Fortune Sunflower Oil",
+    "category": "oil",
+    "price": 155.0,
+    "stock": 10
+   },
+   {
+    "id": 19,
+    "name": "Saffola Gold Oil 1L",
+    "label": "Saffola Gold Oil",
+    "category": "oil",
+    "price": 195.0,
+    "stock": 6
+   },
+   {
+    "id": 20,
+    "name": "Dhara Kachi Ghani Mustard Oil 1L",
+    "label": "Dhara Kachi Ghani Mustard Oil",
+    "category": "oil",
+    "price": 175.0,
+    "stock": 5
+   },
+   {
+    "id": 21,
+    "name": "Tata Tea Premium 250g",
+    "label": "Tata Tea Premium",
+    "category": "tea",
+    "price": 140.0,
+    "stock": 10
+   },
+   {
+    "id": 22,
+    "name": "Red Label Tea 250g",
+    "label": "Red Label Tea",
+    "category": "tea",
+    "price": 145.0,
+    "stock": 7
+   },
+   {
+    "id": 23,
+    "name": "Sugar Loose 1kg",
+    "label": "Sugar Loose",
+    "category": "sugar",
+    "price": 45.0,
+    "stock": 25
+   },
+   {
+    "id": 24,
+    "name": "Madhur Refined Sugar 1kg",
+    "label": "Madhur Refined Sugar",
+    "category": "sugar",
+    "price": 55.0,
+    "stock": 10
+   },
+   {
+    "id": 25,
+    "name": "Lux Soap 100g",
+    "label": "Lux Soap",
+    "category": "soap",
+    "price": 38.0,
+    "stock": 20
+   },
+   {
+    "id": 26,
+    "name": "Dettol Original Soap 125g",
+    "label": "Dettol Original Soap",
+    "category": "soap",
+    "price": 55.0,
+    "stock": 14
+   },
+   {
+    "id": 27,
+    "name": "Lifebuoy Soap 100g",
+    "label": "Lifebuoy Soap",
+    "category": "soap",
+    "price": 32.0,
+    "stock": 18
+   },
+   {
+    "id": 28,
+    "name": "Lay's Magic Masala 52g",
+    "label": "Lay's Magic Masala",
+    "category": "snacks",
+    "price": 20.0,
+    "stock": 25
+   },
+   {
+    "id": 29,
+    "name": "Kurkure Masala Munch 75g",
+    "label": "Kurkure Masala Munch",
+    "category": "snacks",
+    "price": 20.0,
+    "stock": 22
+   },
+   {
+    "id": 30,
+    "name": "Haldiram's Aloo Bhujia 200g",
+    "label": "Haldiram's Aloo Bhujia",
+    "category": "snacks",
+    "price": 55.0,
+    "stock": 9
+   },
+   {
+    "id": 31,
+    "name": "Farm Eggs (6 pcs)",
+    "label": "Farm Eggs",
+    "category": "eggs",
+    "price": 48.0,
+    "stock": 15
+   },
+   {
+    "id": 32,
+    "name": "Farm Eggs Tray (30 pcs)",
+    "label": "Farm Eggs Tray",
+    "category": "eggs",
+    "price": 210.0,
+    "stock": 3
+   },
+   {
+    "id": 33,
+    "name": "Modern White Bread 400g",
+    "label": "Modern White Bread",
+    "category": "bread",
+    "price": 40.0,
+    "stock": 6
+   },
+   {
+    "id": 34,
+    "name": "Harvest Gold Brown Bread 400g",
+    "label": "Harvest Gold Brown Bread",
+    "category": "bread",
+    "price": 50.0,
+    "stock": 4
+   }
+  ],
+  "voice": false
+ },
+ "session": {
+  "session_id": "demo-session",
+  "say": {
+   "voice": "नमस्ते रोहन जी, आज क्या दे दूँ?",
+   "screen": "Namaste Rohan ji, aaj kya de doon?"
+  },
+  "actions": [
+   {
+    "command": "caption",
+    "payload": {
+     "who": "agent",
+     "text": "Namaste Rohan ji, aaj kya de doon?"
+    }
+   }
+  ]
+ },
+ "order": {
+  "say": {
+   "voice": "अमूल दूध खत्म है, मदर डेयरी दूध डाल दिया। कुल पचासी रुपये, पक्का कर दूँ?",
+   "screen": "Amul Taaza Milk khatam hai, Mother Dairy Toned Milk daal diya. Kul ₹85, pakka kar doon?"
+  },
+  "actions": [
+   {
+    "command": "caption",
+    "payload": {
+     "who": "customer",
+     "text": "Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha"
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "customer_memory",
+     "tool": "get_last_purchased",
+     "ms": 5,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 11,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 16,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 16,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "suggest_alternatives",
+     "ms": 4,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "check_stock",
+     "ms": 4,
+     "ok": true
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 1,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_swapped",
+    "payload": {
+     "from_id": 4,
+     "from_name": "Amul Taaza Milk 500ml",
+     "to_id": 5,
+     "to_name": "Mother Dairy Toned Milk 500ml"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 8,
+     "state": "found"
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "billing",
+     "tool": "create_draft_bill",
+     "ms": 9,
+     "ok": true
+    }
+   },
+   {
+    "command": "bill_updated",
+    "payload": {
+     "bill": {
+      "bill_id": 254,
+      "status": "draft",
+      "customer_name": "Rohan Sharma",
+      "total": 85,
+      "lines": [
+       {
+        "product_id": 1,
+        "name": "Maggi 2-Minute Noodles 70g",
+        "qty": 2,
+        "unit_price": 14.0,
+        "line_total": 28.0,
+        "tag": "usual",
+        "note": "aapka usual"
+       },
+       {
+        "product_id": 5,
+        "name": "Mother Dairy Toned Milk 500ml",
+        "qty": 1,
+        "unit_price": 27.0,
+        "line_total": 27.0,
+        "tag": "substitute",
+        "note": "Amul Taaza Milk ki jagah"
+       },
+       {
+        "product_id": 8,
+        "name": "Britannia Good Day Cashew 75g",
+        "qty": 1,
+        "unit_price": 30.0,
+        "line_total": 30.0,
+        "tag": "last_time",
+        "note": "pichli baar wala"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "command": "caption",
+    "payload": {
+     "who": "agent",
+     "text": "Amul Taaza Milk khatam hai, Mother Dairy Toned Milk daal diya. Kul ₹85, pakka kar doon?"
+    }
+   }
+  ],
+  "ms": 35
+ },
+ "tap": {
+  "actions": [
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "billing",
+     "tool": "update_draft_bill",
+     "ms": 3,
+     "ok": true
+    }
+   },
+   {
+    "command": "bill_updated",
+    "payload": {
+     "bill": {
+      "bill_id": 254,
+      "status": "draft",
+      "customer_name": "Rohan Sharma",
+      "total": 99,
+      "lines": [
+       {
+        "product_id": 1,
+        "name": "Maggi 2-Minute Noodles 70g",
+        "qty": 3,
+        "unit_price": 14.0,
+        "line_total": 42.0,
+        "tag": "usual",
+        "note": "aapka usual"
+       },
+       {
+        "product_id": 5,
+        "name": "Mother Dairy Toned Milk 500ml",
+        "qty": 1,
+        "unit_price": 27.0,
+        "line_total": 27.0,
+        "tag": "substitute",
+        "note": "Amul Taaza Milk ki jagah"
+       },
+       {
+        "product_id": 8,
+        "name": "Britannia Good Day Cashew 75g",
+        "qty": 1,
+        "unit_price": 30.0,
+        "line_total": 30.0,
+        "tag": "last_time",
+        "note": "pichli baar wala"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "confirm": {
+  "say": {
+   "voice": "शुक्रिया, ऑर्डर पक्का हो गया। कुल पचासी रुपये हुए।",
+   "screen": "Shukriya, order pakka ho gaya. Kul ₹85 hue."
+  },
+  "actions": [
+   {
+    "command": "caption",
+    "payload": {
+     "who": "customer",
+     "text": "haan, confirm kar do"
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "billing",
+     "tool": "get_bill",
+     "ms": 2,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "check_stock",
+     "ms": 2,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "billing",
+     "tool": "confirm_bill",
+     "ms": 2,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "deduct_stock",
+     "ms": 3,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "customer_memory",
+     "tool": "record_purchase",
+     "ms": 3,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "get_low_stock",
+     "ms": 2,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "supplier",
+     "tool": "draft_reorder_message",
+     "ms": 8,
+     "ok": true
+    }
+   },
+   {
+    "command": "order_confirmed",
+    "payload": {
+     "bill": {
+      "bill_id": 254,
+      "status": "confirmed",
+      "customer_name": "Rohan Sharma",
+      "total": 85,
+      "lines": [
+       {
+        "product_id": 1,
+        "name": "Maggi 2-Minute Noodles 70g",
+        "qty": 2,
+        "unit_price": 14.0,
+        "line_total": 28.0,
+        "tag": "usual",
+        "note": "aapka usual"
+       },
+       {
+        "product_id": 5,
+        "name": "Mother Dairy Toned Milk 500ml",
+        "qty": 1,
+        "unit_price": 27.0,
+        "line_total": 27.0,
+        "tag": "substitute",
+        "note": "Amul Taaza Milk ki jagah"
+       },
+       {
+        "product_id": 8,
+        "name": "Britannia Good Day Cashew 75g",
+        "qty": 1,
+        "unit_price": 30.0,
+        "line_total": 30.0,
+        "tag": "last_time",
+        "note": "pichli baar wala"
+       }
+      ]
+     },
+     "stock": [
+      {
+       "product_id": 1,
+       "name": "Maggi 2-Minute Noodles 70g",
+       "stock": 3
+      },
+      {
+       "product_id": 5,
+       "name": "Mother Dairy Toned Milk 500ml",
+       "stock": 19
+      },
+      {
+       "product_id": 8,
+       "name": "Britannia Good Day Cashew 75g",
+       "stock": 17
+      }
+     ],
+     "low": [
+      {
+       "product_id": 4,
+       "name": "Amul Taaza Milk 500ml",
+       "stock": 0,
+       "reorder_level": 10,
+       "reorder_qty": 40,
+       "supplier_id": 2,
+       "category": "milk"
+      },
+      {
+       "product_id": 1,
+       "name": "Maggi 2-Minute Noodles 70g",
+       "stock": 3,
+       "reorder_level": 5,
+       "reorder_qty": 48,
+       "supplier_id": 1,
+       "category": "noodles"
+      }
+     ],
+     "reorders": [
+      {
+       "draft_id": 1,
+       "supplier": "Sharma Dairy",
+       "message": "Namaste Sharma ji, kal tak bhej dijiye:\n- Amul Taaza Milk 500ml – 40 pcs\nDhanyavaad!\n– Kirana Saathi, Shop #4",
+       "wa_link": "https://wa.me/?text=Namaste%20Sharma%20ji%2C%20kal%20tak%20bhej%20dijiye%3A%0A-%20Amul%20Taaza%20Milk%20500ml%20%E2%80%93%2040%20pcs%0ADhanyavaad%21%0A%E2%80%93%20Kirana%20Saathi%2C%20Shop%20%234"
+      },
+      {
+       "draft_id": 2,
+       "supplier": "Gupta Distributors",
+       "message": "Namaste Gupta ji, kal tak bhej dijiye:\n- Maggi 2-Minute Noodles 70g – 48 pcs\nDhanyavaad!\n– Kirana Saathi, Shop #4",
+       "wa_link": "https://wa.me/?text=Namaste%20Gupta%20ji%2C%20kal%20tak%20bhej%20dijiye%3A%0A-%20Maggi%202-Minute%20Noodles%2070g%20%E2%80%93%2048%20pcs%0ADhanyavaad%21%0A%E2%80%93%20Kirana%20Saathi%2C%20Shop%20%234"
+      }
+     ]
+    }
+   },
+   {
+    "command": "caption",
+    "payload": {
+     "who": "agent",
+     "text": "Shukriya, order pakka ho gaya. Kul ₹85 hue."
+    }
+   }
+  ],
+  "ms": 23
+ },
+ "nine": {
+  "say": {
+   "voice": "कुल तीन सौ पचानवे रुपये, पक्का कर दूँ?",
+   "screen": "Kul ₹395, pakka kar doon?"
+  },
+  "actions": [
+   {
+    "command": "caption",
+    "payload": {
+     "who": "customer",
+     "text": "2 maggi aur ek doodh aur 1 parle g aur 1 lux soap aur 2 lays aur 1 toor dal aur 1 bread aur 1 kurkure aur 1 bourbon"
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 10,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 19,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 27,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 37,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 41,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 42,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 42,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 43,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 43,
+     "ok": true
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 1,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 6,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 7,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 25,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 28,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 15,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 33,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 29,
+     "state": "found"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 10,
+     "state": "found"
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "billing",
+     "tool": "create_draft_bill",
+     "ms": 3,
+     "ok": true
+    }
+   },
+   {
+    "command": "bill_updated",
+    "payload": {
+     "bill": {
+      "bill_id": 255,
+      "status": "draft",
+      "customer_name": "Priya Iyer",
+      "total": 395,
+      "lines": [
+       {
+        "product_id": 1,
+        "name": "Maggi 2-Minute Noodles 70g",
+        "qty": 2,
+        "unit_price": 14.0,
+        "line_total": 28.0,
+        "tag": null,
+        "note": null
+       },
+       {
+        "product_id": 6,
+        "name": "Nandini Toned Milk 500ml",
+        "qty": 1,
+        "unit_price": 24.0,
+        "line_total": 24.0,
+        "tag": "usual",
+        "note": "aapka usual"
+       },
+       {
+        "product_id": 7,
+        "name": "Parle-G Biscuits 80g",
+        "qty": 1,
+        "unit_price": 10.0,
+        "line_total": 10.0,
+        "tag": null,
+        "note": null
+       },
+       {
+        "product_id": 25,
+        "name": "Lux Soap 100g",
+        "qty": 1,
+        "unit_price": 38.0,
+        "line_total": 38.0,
+        "tag": null,
+        "note": null
+       },
+       {
+        "product_id": 28,
+        "name": "Lay's Magic Masala 52g",
+        "qty": 2,
+        "unit_price": 20.0,
+        "line_total": 40.0,
+        "tag": null,
+        "note": null
+       },
+       {
+        "product_id": 15,
+        "name": "Toor Dal 1kg",
+        "qty": 1,
+        "unit_price": 160.0,
+        "line_total": 160.0,
+        "tag": null,
+        "note": null
+       },
+       {
+        "product_id": 33,
+        "name": "Modern White Bread 400g",
+        "qty": 1,
+        "unit_price": 40.0,
+        "line_total": 40.0,
+        "tag": "usual",
+        "note": "aapka usual"
+       },
+       {
+        "product_id": 29,
+        "name": "Kurkure Masala Munch 75g",
+        "qty": 1,
+        "unit_price": 20.0,
+        "line_total": 20.0,
+        "tag": null,
+        "note": null
+       },
+       {
+        "product_id": 10,
+        "name": "Britannia Bourbon 150g",
+        "qty": 1,
+        "unit_price": 35.0,
+        "line_total": 35.0,
+        "tag": null,
+        "note": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "command": "caption",
+    "payload": {
+     "who": "agent",
+     "text": "Kul ₹395, pakka kar doon?"
+    }
+   }
+  ],
+  "ms": 58
+ },
+ "gone": {
+  "say": {
+   "voice": "अमूल दूध खत्म है। मदर डेयरी दूध है, सत्ताईस रुपये, दूँ?",
+   "screen": "Amul Taaza Milk khatam hai. Mother Dairy Toned Milk hai, ₹27. Doon?"
+  },
+  "actions": [
+   {
+    "command": "caption",
+    "payload": {
+     "who": "customer",
+     "text": "amul hai kya"
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "search_products",
+     "ms": 5,
+     "ok": true
+    }
+   },
+   {
+    "command": "tool_called",
+    "payload": {
+     "server": "inventory",
+     "tool": "suggest_alternatives",
+     "ms": 2,
+     "ok": true
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 4,
+     "state": "out_of_stock"
+    }
+   },
+   {
+    "command": "item_focus",
+    "payload": {
+     "product_id": 5,
+     "state": "found"
+    }
+   },
+   {
+    "command": "caption",
+    "payload": {
+     "who": "agent",
+     "text": "Amul Taaza Milk khatam hai. Mother Dairy Toned Milk hai, ₹27. Doon?"
+    }
+   }
+  ],
+  "ms": 8
+ }
+}

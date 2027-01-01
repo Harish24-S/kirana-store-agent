@@ -1,6 +1,6 @@
 # Kirana Saathi
 
-Voice agent for the counter of a small Indian grocery store, built for a Voqalize hackathon. Customers order by talking in Hindi, Hinglish or English and the bill builds on screen; the owner can ask about sales, stock and reorders by voice. The Streamlit app is the older typed version and keeps working until the new web UI replaces it.
+Voice agent for the counter of a small Indian grocery store, built for a Voqalize hackathon. Customers order by talking in Hindi, Hinglish or English and the bill builds on screen; the owner can ask about sales, stock and reorders by voice. The counter page in `web/` works by typing; the microphone comes next. The older Streamlit app is in `legacy/`.
 
 **Read docs/VOICE_SPEC.md before any change.** It has the architecture, hard rules, screen actions and the demo that must never break.
 
@@ -10,24 +10,25 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `common/`: `db.py` (SQLite connection, schema, `run_effect` = once per bill), `text.py` (Roman + Devanagari normalising, typo matching)
 - `agent/`, new turn engine: `engine.py` (`StoreEngine`, `CounterSession`, `handle()` yields Say/Show), `parser.py` (words -> JSON: rules, one LLM call, rules again), `phrases.py` (every reply, spoken and on screen), `llm_budget.py` (requests per model per 24 h)
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
-- `agent/`, Streamlit: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
-- `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain. `web/`: only the Vite proxy config so far
-- `app.py`, `dashboard.py`, `ui_common.py`: Streamlit UI
+- `agent/`, only for the Streamlit app: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
+- `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain.
+- `web/`: the page (Vite, React, TypeScript, plain CSS, one CSS file per component). `src/state/`: `reducer.ts` (every screen action), `useShop.ts` (requests, one queue), `types.ts` (the API); `words.ts` (all page text), `goods.ts` (how each product looks on the shelf), `theme.css` (colours, sizes). `e2e/`: `recorded.json` (real server answers), `shots.spec.ts` (every screen in 3 sizes), `flow.spec.ts` (behaviour)
+- `legacy/`: the Streamlit UI (`app.py`, `dashboard.py`, `ui_common.py`). Its packages are in the `legacy` dependency group, and the server must not import them
 - `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers
-- `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation
-- Planned, not built: the page in `web/`
+- `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation (written when it was in the root folder)
 
 ## Commands
 
 - Install: `uv sync` (Python 3.12)
-- Web server: `make dev` (reload, plus Vite once `web/package.json` exists), `make run` (build the page, then serve on PORT, default 8000)
+- Web server: `make dev` (reload, plus Vite on its own port), `make run` (build the page, then serve on PORT, default 8000)
 - Tests (temp DB, no LLM): `uv run pytest -q` or `make test` (about 4 min; the files can run side by side)
+- Page: `npm --prefix web test` (reducer), `npm --prefix web run build` (also checks types), `npm --prefix web run shots` (Playwright with recorded answers, about 1 min, pictures in `web/e2e/shots/`, not in git)
 - MCP smoke test (read-only): `uv run python scripts/smoke_mcp.py`
 - Reset the demo DB: `make reset`. While the server runs, only `POST /api/reset` with `X-Demo-Key` (bill ids start again, and the server holds open bills)
 - LLM requests used and left (makes none): `uv run python scripts/budget.py`
 - Parser check with real models (20 requests, 2.5 min; ask first, `--dry-run` is free): `uv run python scripts/parser_eval.py`
 - Voice agent for the Voqalize Playground (real parser, uses quota): `uv run python voice/run_local.py`
-- Streamlit UI: `uv run streamlit run app.py`
+- Streamlit UI: `uv run --group legacy streamlit run legacy/app.py`
 - CLI demo (real LLM, about 10k tokens, resets the DB): `uv run python scripts/cli_demo.py`
 - E2E (real LLMs, about 5 min, uses quota): `E2E=1 uv run pytest tests/test_e2e_demo.py -v`
 
@@ -68,6 +69,18 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Run one process only. `BEHIND_PROXY` = number of proxies; the address is taken from the end of X-Forwarded-For.
 - Errors: `{error, message}`, all in `MESSAGES`. Env: HOST, PORT, DEMO_KEY, RESET_ON_START, BEHIND_PROXY.
 
+## Page decisions
+
+- Every screen action gets the id `turn:index`; the same id again returns the same state object. The customer's own line is shown at once as `turn:0`, the id of the server's echo. An action that arrives both from a call and from typing would have two ids: the bill is safe, but the MCP strip would count it twice. Solve this when adding voice.
+- Turns and taps go through one queue. Quick taps on + add up before they are sent. After a tap the agent's last reply shows an old total, so the page says the new one itself.
+- The language switch sets the language the session starts in. With a bill open it changes only the page's words, because the engine follows what the customer types.
+- Products have their own flat colours (`--goods-*`). Turmeric (changed just now) and ledger red (out of stock, margin line) have a meaning and are never used for goods.
+- A new product should get an entry in `goods.ts`; without one it gets a plain pack.
+- DEMO_KEY is asked for once and kept in memory only. Never build it into the page.
+- Key M shows the MCP strip, but not while typing (Esc first).
+- Phones up to 740 px high do not show the shelf. A long bill scrolls inside the paper.
+- After a server answer changes shape, record `e2e/recorded.json` again (PARSER_MODE=rules, temp DB).
+
 ## Voice decisions
 
 - A brain may speak only in `greet`, `on_user_message` and `on_user_idle`. Taps (`on_rtvi`) are silent: what the engine would say becomes a caption.
@@ -98,4 +111,5 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: product questions and offers added, supplier phones taken out of `order_confirmed`. Tested with rules and fake parsers only, no live call.
 - Not tried live yet: product questions, English, silence (idle), PARSER_MODE=auto.
 - 2027-01-02: web server built and tested. Curl run with the real model: demo order 579 ms (538 of it gpt-oss-20b), confirm 25 ms, voice connected. 25 requests used. Not tried: a call started through `/api/voice/start`, and what Voqalize answers when a call is already on.
-- Next: the web page, then real answers for the store topics (now "coming soon").
+- 2027-01-02: counter page built, working by typing. Tests: 749 Python, 26 reducer, 55 in the browser. Run the browser tests alone: next to pytest they time out (every Python test starts four servers). One demo order typed in the browser against the real server and confirmed (bill 254, ₹85); its sentence came from the parse cache, so no model request was used. Not tried: a new sentence with a real model from the page, a real phone, the reset dialog against the real server.
+- Next: the microphone button in the page, then the Store page with real answers for the store topics (now "coming soon").

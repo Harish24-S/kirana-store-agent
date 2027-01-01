@@ -1,0 +1,153 @@
+// The screen actions are a fixed contract with the server: docs/VOICE_SPEC.md.
+
+export type Lang = "hi" | "en";
+export type Tag = null | "usual" | "last_time" | "substitute";
+
+export interface Line {
+  product_id: number;
+  name: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  tag: Tag;
+  note: string | null;
+}
+export interface Bill {
+  bill_id: number;
+  status: string;
+  customer_name: string;
+  total: number;
+  lines: Line[];
+}
+export interface Stock {
+  product_id: number;
+  name: string;
+  stock: number;
+}
+export interface Reorder {
+  draft_id: number;
+  supplier: string;
+  message: string;
+  wa_link: string;
+}
+export interface Confirmed {
+  bill: Bill;
+  stock: Stock[];
+  low: Stock[];
+  reorders: Reorder[];
+}
+export type FocusState = "found" | "added" | "removed" | "out_of_stock";
+export interface Focus {
+  product_id: number;
+  state: FocusState;
+}
+export interface Swap {
+  from_id: number;
+  from_name: string;
+  to_id: number;
+  to_name: string;
+}
+export interface StoreCard {
+  kind: string;
+  title: string;
+  rows: Record<string, unknown>[];
+}
+export interface ToolCall {
+  server: string;
+  tool: string;
+  ms: number;
+  ok: boolean;
+}
+export interface Caption {
+  who: "agent" | "customer";
+  text: string;
+  /** The id of the action that brought it. */
+  id?: string;
+}
+
+/** id: one per delivery. Two tool calls, or two sentences, can look exactly
+ * the same, so only the id tells a repeat from a second one. */
+export type ScreenAction = { id?: string } & (
+  | { command: "bill_updated"; payload: { bill: Bill | null } }
+  | { command: "item_focus"; payload: Focus }
+  | { command: "item_swapped"; payload: Swap }
+  | { command: "order_confirmed"; payload: Confirmed }
+  | { command: "view_changed"; payload: { view: "counter" | "store" } }
+  | { command: "store_card"; payload: StoreCard }
+  | { command: "caption"; payload: Caption }
+  | { command: "tool_called"; payload: ToolCall }
+);
+
+export interface Customer {
+  id: number;
+  name: string;
+  type: "regular" | "new";
+  last_visit: string | null;
+  usual_items: string[];
+}
+export interface Product {
+  id: number;
+  name: string;
+  label: string;
+  category: string;
+  price: number;
+  stock: number;
+}
+export interface Bootstrap {
+  customers: Customer[];
+  products: Product[];
+  voice: boolean;
+}
+
+export interface Problem {
+  message: string;
+  /** The sentence to send again. */
+  retry?: string;
+  /** The session is over: only starting again helps. */
+  restart?: boolean;
+}
+
+/** What happens on this page itself: waiting, failing, choosing a customer. Never prices, stock or the bill. */
+export type PageEvent =
+  | { page: "loaded"; data: Bootstrap }
+  | { page: "server_down" }
+  | { page: "server_up" }
+  | { page: "online"; online: boolean }
+  | { page: "opening"; customer: Customer }
+  | { page: "opened"; session: string }
+  | { page: "sending" }
+  | { page: "slow" }
+  | { page: "settled" }
+  | { page: "failed"; problem: Problem }
+  | { page: "pick_customer" }
+  | { page: "shop_reset" }
+  | { page: "lang"; lang: Lang }
+  | { page: "calls"; show: boolean };
+
+export interface State {
+  // The shop, as the server tells it
+  products: Product[];
+  customers: Customer[];
+  bill: Bill | null;
+  done: Confirmed | null;
+  captions: Caption[];
+  /** The bill was changed by a tap after the last reply, so the total in that reply is old. */
+  replyStale: boolean;
+  focus: Focus[];
+  /** By the product that came instead. */
+  swaps: Record<number, Swap>;
+  calls: (ToolCall & { id: string })[];
+  callCount: number;
+  cards: Record<string, StoreCard>;
+  view: "counter" | "store";
+  // This page
+  ready: boolean;
+  serverDown: boolean;
+  online: boolean;
+  customer: Customer | null;
+  session: string | null;
+  waiting: null | "sending" | "slow";
+  problem: Problem | null;
+  lang: Lang;
+  showCalls: boolean;
+}

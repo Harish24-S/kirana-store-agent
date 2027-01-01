@@ -1,0 +1,38 @@
+.bill-row { overflow: hidden; border-bottom: 1px solid var(--rule); }
+.bill-row .cells { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr) auto 74px 44px; align-items: center; min-height: 49px; padding-right: 8px; }
+.bill-row .number { text-align: center; color: var(--muted); font-size: 15px; }
+.bill-row .what { padding: 3px 8px 3px 14px; line-height: 1.22; font-size: 19px; font-weight: 500; }
+.bill-row .small { display: inline-block; font-size: 15px; font-weight: 400; color: var(--muted); }
+.bill-row .steps { display: flex; align-items: center; }
+.bill-row .steps button, .bill-row .remove { width: 44px; height: 44px; display: grid; place-items: center; color: var(--shelf); border-radius: 6px; }
+.bill-row .remove { color: var(--muted); }
+.bill-row button:hover:not(:disabled) { background: var(--wall); }
+.bill-row button:disabled { opacity: 0.35; }
+.bill-row .qty { min-width: 30px; text-align: center; font-size: 20px; }
+.bill-row .amount { text-align: right; font-size: 20px; }
+.bill-row b { font-weight: 700; }
+
+.bill-row.done .cells { grid-template-columns: var(--margin) minmax(0, 1fr) auto 86px; min-height: 36px; padding-right: 20px; }
+.bill-row.done .qty { padding-right: 4px; }
+
+/* The product that ran out: written, then struck through */
+.struck { position: relative; display: inline; color: var(--ink); background: linear-gradient(var(--red), var(--red)) no-repeat 0 55% / 0 2.5px; }
+.struck.cut { animation: strike 0.3s ease-in forwards; }
+@keyframes strike { to { background-size: 100% 2.5px; } }
+
+@media (max-width: 900px) {
+  .bill-row .cells { grid-template-columns: var(--margin) minmax(0, 1fr) auto 56px 40px; padding-right: 2px; }
+  .bill-row .what { padding: 2px 2px 2px 10px; font-size: 17px; }
+  .bill-row .small { display: inline-block; font-size: 14px; }
+  .bill-row .qty { min-width: 20px; }
+  .bill-row .qty, .bill-row .amount { font-size: 18px; }
+  .bill-row .remove { width: 40px; }
+}
+
+/* A tablet on its side */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .bill-row .cells { grid-template-columns: var(--margin) minmax(0, 1fr) auto 58px 40px; padding-right: 2px; }
+  .bill-row .what { padding-left: 10px; font-size: 17px; }
+  .bill-row .qty { min-width: 20px; }
+  .bill-row .remove { width: 40px; }
+}

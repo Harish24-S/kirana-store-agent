@@ -1,0 +1,5 @@
+.reset { display: grid; gap: 12px; margin-top: 8px; }
+.reset label { font-weight: 700; margin-top: 4px; }
+.reset input { height: 52px; padding: 0 14px; border: 2px solid var(--shelf); border-radius: 8px; background: var(--paper); font-size: 20px; -webkit-text-security: disc; }
+.reset .wrong { color: var(--red); font-weight: 500; }
+.reset .primary { margin-top: 8px; }

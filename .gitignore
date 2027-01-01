@@ -9,3 +9,4 @@ data/parse_cache.json*
 web/node_modules/
 web/dist/
 .DS_Store
+web/e2e/shots/

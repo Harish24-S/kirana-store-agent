@@ -1,0 +1,31 @@
+/* The painted sign over the shop */
+.sign { position: relative; z-index: 5; height: 60px; padding: 0 var(--gutter); display: flex; align-items: center; gap: 28px; background: var(--shelf); color: var(--paper); }
+.sign h1 { margin-right: auto; font-size: 30px; font-weight: 700; white-space: nowrap; }
+.switch { display: flex; gap: 20px; }
+.switch button { position: relative; min-height: 44px; font-weight: 500; white-space: nowrap; }
+.switch button::after { content: ""; position: absolute; inset: auto 0 5px; height: 3px; background: currentcolor; transform: scaleX(0); transition: transform 0.15s; }
+.switch button:hover::after { transform: scaleX(0.4); }
+.switch [aria-pressed="true"] { font-weight: 700; }
+.switch [aria-pressed="true"]::after { transform: none; }
+.sign :focus-visible { outline-color: var(--paper); }
+
+.gear { position: relative; }
+.gear > button { width: 44px; height: 44px; display: grid; place-items: center; margin-right: -10px; }
+.menu { position: absolute; right: -10px; top: 52px; width: 270px; padding: 8px 0; background: var(--panel); color: var(--ink); border-radius: 8px; box-shadow: 0 6px 24px var(--shade), 0 0 0 1px var(--line); }
+.menu button { width: 100%; min-height: 48px; padding: 0 16px; display: flex; align-items: center; gap: 12px; text-align: left; }
+.menu button:hover { background: var(--wall); }
+.menu :focus-visible { outline-color: var(--blue); outline-offset: -3px; }
+.menu kbd { margin-left: auto; font: 500 14px var(--text); color: var(--muted); }
+.menu .lang { display: none; }
+
+@media (max-width: 900px) {
+  .sign { height: 52px; gap: 16px; }
+  .sign h1 { font-size: 23px; }
+  .switch { gap: 16px; }
+}
+@media (max-width: 560px) {
+  .sign > .lang { display: none; }
+  .menu .lang { display: flex; padding: 0 16px 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .menu .lang button { width: auto; padding: 0; }
+  .menu kbd { display: none; }
+}

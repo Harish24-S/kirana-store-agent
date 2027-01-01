@@ -1,0 +1,75 @@
+:root {
+  /* The page uses only these */
+  --wall: #e6eee9;
+  --panel: #f7faf8;
+  --paper: #ffffff;
+  --ink: #17231f;
+  --muted: #5a6b64;
+  --shelf: #0f5b4a; /* main colour, primary buttons, the stamp */
+  --red: #b3261e; /* out of stock, errors, the margin line */
+  --blue: #1f4fbf; /* bill rules, links */
+  --turmeric: #f2b705; /* only "this just changed", with ink text */
+
+  --line: rgb(90 107 100 / 35%);
+  --rule: rgb(31 79 191 / 22%);
+  --shade: rgb(23 35 31 / 14%);
+
+  /* The goods have their own paint. Never used for the page itself. */
+  --goods-sky: #a9cbe0;
+  --goods-mint: #a5d3bb;
+  --goods-lilac: #c8b9dc;
+  --goods-sand: #d8c6a0;
+  --goods-peach: #e6b599;
+  --goods-leaf: #3f7a45;
+  --goods-plum: #7a4069;
+  --goods-clay: #94553a;
+  --goods-indigo: #3d4f8a;
+  --goods-rose: #a84a62;
+  --goods-cocoa: #6b4636;
+  --goods-teal: #24706f;
+  --goods-slate: #4c6272;
+  --goods-olive: #666b2c;
+
+  --sign: "Baloo 2", "Mukta", sans-serif;
+  --text: "Mukta", sans-serif;
+  --caption: 30px;
+  --gutter: 24px;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body {
+  background: var(--wall);
+  color: var(--ink);
+  font: 400 17px/1.4 var(--text);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+ul, ol { list-style: none; padding: 0; }
+h1, h2, h3 { font-family: var(--sign); line-height: 1.15; }
+a, .link { color: var(--blue); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+
+.primary {
+  min-height: 56px;
+  padding: 0 28px;
+  border-radius: 8px;
+  background: var(--shelf);
+  color: var(--paper);
+  font: 700 22px/1 var(--text);
+}
+.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--shelf) 88%, var(--ink)); }
+.primary:disabled { opacity: 0.55; }
+.quiet { min-height: 44px; padding: 0 12px; color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line); }
+.quiet:hover:not(:disabled) { text-decoration-color: currentcolor; }
+.quiet:disabled { color: var(--muted); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  :root { --gutter: 16px; --caption: 22px; }
+}
+@media (min-width: 600px) and (max-width: 900px) { :root { --caption: 30px; } }

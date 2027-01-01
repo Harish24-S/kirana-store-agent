@@ -1,0 +1,6 @@
+.bill-actions { flex: none; display: flex; align-items: center; gap: 8px; }
+.bill-actions .primary { flex: 1; }
+.happened { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.happened h3 { font: 700 20px/1.2 var(--text); margin-bottom: 4px; }
+.happened li { display: grid; grid-template-columns: 26px 1fr; align-items: start; padding: 2px 0; line-height: 1.35; }
+.happened svg { margin-top: 1px; color: var(--shelf); }
