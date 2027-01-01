@@ -154,7 +154,8 @@ def test_say_is_always_roman():
     (0.5, "dozen", "Farm Eggs (6 pcs)", (1, None)),
     (1, "dozen", "Farm Eggs Tray (30 pcs)", (1, N(30, "pcs"))),
     (1, "dozen", "Maggi 2-Minute Noodles 70g", (12, None)),
-    (2, None, "Farm Eggs (6 pcs)", (2, None)),
+    (2, None, "Farm Eggs (6 pcs)", (1, N(6, "pcs"))),  # two eggs
+    (2, "pack", "Farm Eggs (6 pcs)", (2, None)),
     (0.5, None, "Maggi 2-Minute Noodles 70g", (1, None)),
 ])
 def test_packs(qty, unit, name, expected):

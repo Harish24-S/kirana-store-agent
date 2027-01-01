@@ -11,6 +11,10 @@ QUANTITIES. `qty` is the number the customer said and `unit` the measure, if the
 rounding up: half a kilo of sugar is one 1 kg pack, 5 kg of atta is one 5 kg bag, a dozen eggs is two packs of 6.
 For a removal, qty 0 means the whole line ("biscuit hata do").
 For a quantity with no product ("haan, do kar do"), `say` is empty: the engine applies it to the last item.
+
+CHATTER. Speech has no commas: "नहीं नहीं एक और मैगी" is one run of words. Step C takes chatter out first and cuts the sentence
+at verbs and at "nahi" (_clauses). "nahi" after an item drops it ("maggi nahi, bread de do"); before a number it corrects what
+was said ("nahi nahi, teen maggi" = make it 3). without_chatter() is the engine's guard for items a model returns.
 """
 import asyncio
 import hashlib
@@ -42,7 +46,7 @@ MIN_SKIP = 60.0  # a model that answered 429 is skipped at least this long
 class Item(BaseModel):
     say: str = ""
     qty: int | float = Field(default=1, ge=0, le=1000)
-    unit: Literal["kg", "g", "l", "ml", "dozen"] | None = None
+    unit: Literal["kg", "g", "l", "ml", "dozen", "pack"] | None = None  # pack: only the engine sets it
     action: Literal["add", "remove", "set"] = "add"
     ref: Literal["last_time", "usual"] | None = None
 
@@ -101,7 +105,8 @@ UNITS = {norm(w): u for u, words in {
     "ml": "ml एमएल", "dozen": "dozen dozens darjan darzan दर्जन",
 }.items() for w in words.split()}
 
-FILLER = _words("bhaiya bhaiyya bhai didi behenji bahenji behanji ji please bas acha accha na hi to toh "
+FILLER = _words("arey are arre arrey oye oh o um umm ummm uh uhh hm hmm hmmm yaar अरे अरें ओए ओह ओ उम उम्म हम्म यार "
+                "bhaiya bhaiyya bhai didi behenji bahenji behanji ji please bas acha accha achha na hi to toh "
                 "भैया भाई दीदी बहनजी बहन जी बस प्लीज़ अच्छा ना ही तो")
 CONFIRM = _phrases("haan,ha,han,haa,ok,okay,theek hai,thik hai,theek,confirm,kar do,kardo,kar dijiye,kar dena,chalega,pakka,yes,"
                    "done,हाँ,हा,ओके,ठीक है,ठीक,कन्फर्म,कर दो,कर दीजिए,कर देना,चलेगा,पक्का,यस,डन")
@@ -109,14 +114,34 @@ CANCEL = _phrases("cancel,rehne do,rahne do,sab hata do,nahi chahiye,nahin chahi
                   "कैंसल,कैंसिल,रद्द,रहने दो,सब हटा दो,नहीं चाहिए,कुछ नहीं चाहिए,छोड़ो,छोड़ दो")
 CANCEL_FILLER = [*CONFIRM, *_phrases("order,bill,pura,poora,sab,the,my,ko,karo,mera,ऑर्डर,बिल,पूरा,सब,को,करो,मेरा")]
 NEGATION = _phrases("nahi,nahin,no,mat karo,mat,abhi nahi,ruko,नहीं,मत करो,मत,अभी नहीं,रुको")
+NOT = _words("nahi nahin nahee no nope not mat नहीं नही नो नॉट मत")  # the same as single words, inside a longer sentence
+NOT_THERE = _words("hai tha thi mila mili milta milti aaya है था थी मिला मिली मिलता मिलती आया")  # "doodh nahi hai"
+TOTAL = _phrases("kitna hua,kitna hui,kitne hue,kitna ho gaya,kitne ho gaye,total kitna hua,total kitna,kitna total,total batao,total bataiye,"
+                 "total bata do,total bolo,total,kul kitna hua,kul kitna,bill kitna hua,bill kitna,bill batao,kitne paise hue,kitne paise,"
+                 "kitne rupaye hue,kitne rupaye,hisaab batao,hisaab kar do,hisaab,how much is it,how much is that,how much total,"
+                 "what is the total,what s the total,कितना हुआ,कितने हुए,कितना हो गया,कितने हो गए,टोटल कितना हुआ,टोटल कितना,"
+                 "कितना टोटल,टोटल बताओ,टोटल बताइए,टोटल बता दो,टोटल बोलो,टोटल,कुल कितना हुआ,कुल कितना,बिल कितना हुआ,बिल कितना,"
+                 "बिल बताओ,कितने पैसे हुए,कितने पैसे,कितने रुपये हुए,कितने रुपये,हिसाब बताओ,हिसाब कर दो,हिसाब")
+# Words around an order that are never an item. Product names must not appear here (a test checks).
+CHATTER = [*TOTAL, *_phrases(
+    "thoda ruko,ruko zara,ruko,rukiye,ruk jao,ruk,ek minute,ek minat,ek min,ek second,ek sec,suno,suniye,sun lo,sunna,sunno,dekho,dekhiye,"
+    "koi baat nahi,कोई बात नहीं,matlab,yaani,mera matlab,maaf karna,maaf kijiye,galti se,ek baat,abhi nahi,mat karo,abhi,batao,bataiye,bata do,bolo,boliye,"
+    "shukriya,dhanyavaad,kuch nahi,itna hi,itna,wait,hold on,hang on,one minute,one second,one sec,just a minute,just a second,sorry,"
+    "actually,listen,look,well,so,i mean,you know,let me see,let me think,excuse me,thank you,thanks,nothing else,nothing,that s all,that s it,"
+    "थोड़ा रुको,रुको ज़रा,रुको,रुकिए,रुकिये,रुक जाओ,रुक,एक मिनट,एक मिनिट,एक सेकंड,एक सेकेंड,सुनो,सुनिए,सुनिये,सुन लो,सुनना,देखो,देखिए,देखिये,"
+    "मतलब,यानी,मेरा मतलब,माफ़ करना,माफ़ कीजिए,गलती से,एक बात,अभी नहीं,मत करो,अभी,बताओ,बताइए,बता दो,बोलो,बोलिए,शुक्रिया,धन्यवाद,"
+    "कुछ नहीं,इतना ही,इतना,वेट,होल्ड ऑन,वन मिनट,वन सेकंड,सॉरी,एक्चुअली,लिसन,थैंक यू,थैंक्स")]
 GREETING = _phrases("namaste,namaskar,hello,hi,hey,good morning,good evening,ram ram,kaise ho,kaise hain,aap,"
                     "नमस्ते,नमस्कार,हेलो,हैलो,राम राम,कैसे हो,कैसे हैं,आप")
+CHATTER += [p for p in GREETING if p != ["hi"]]  # "hi" is a Hindi word too, and already filler
+CHATTER.sort(key=len, reverse=True)
 GIVE = _phrases("de do,dedo,de dijiye,de dena,dena,dijiye,daal do,dal do,daal dijiye,laga do,pack kar do,bana do,likh do,chahiye,"
                 "give me,give,i want,i need,i would like,get me,add,put,can i have,can i get,can you give me,"
                 "दे दो,दे दीजिए,दे देना,देना,दीजिए,डाल दो,डाल दीजिए,लगा दो,पैक कर दो,बना दो,लिख दो,चाहिए")
 REMOVE = _phrases("hata do,hata dijiye,hata dena,hatao,hata,nikal do,nikaal do,nikal dijiye,nikalo,nikaalo,kam kar do,kam karo,"
-                  "nahi chahiye,nahin chahiye,mat dena,mat do,rehne do,remove,delete,cancel kar do,cancel,take out,"
-                  "हटा दो,हटा दीजिए,हटा देना,हटाओ,हटा,निकाल दो,निकाल दीजिए,निकालो,कम कर दो,कम करो,नहीं चाहिए,मत देना,मत दो,"
+                  "nahi chahiye,nahin chahiye,mat dena,mat do,mat daalo,mat daalna,rehne do,don t want,dont want,do not want,don t need,"
+                  "don t add,remove,delete,cancel kar do,cancel,take out,"
+                  "हटा दो,हटा दीजिए,हटा देना,हटाओ,हटा,निकाल दो,निकाल दीजिए,निकालो,कम कर दो,कम करो,नहीं चाहिए,मत देना,मत दो,मत डालो,मत डालना,"
                   "रहने दो,कैंसल कर दो,कैंसल")
 SET = _phrases("kar do,kardo,kar dijiye,kar dena,make it,make,change to,change,sirf,only,कर दो,कर दीजिए,कर देना,सिर्फ,सिर्फ़")
 LAST_TIME = _phrases("pichli baar,pichhli baar,pichle baar,last time,last wala,wahi wala,wahi wali,wahi,woh wala,woh wali,wo wala,"
@@ -127,8 +152,10 @@ NOISE = _words("mujhe mujhko humein hume mereko ko ka ki ke wala wali wale woh w
                "kal aaj par lekin wahan se phir "
                "मुझे हमें को का की के वाला वाली वाले वो वह जो लिया ली था थी है हैं भी और ज़रा पैकेट पैक पाउच पीस लेना लेता लेती हूँ "
                "बिल में से फिर पर लेकिन") | FILLER
+MORE = _phrases("more,another,extra,bhi,aur,मोर,भी,और")
 QUESTION = _words("kya kitna kitne kitni kab kahan kaun kyun price rate daam what how when where who "
                   "क्या कितना कितने कितनी कब कहाँ कौन क्यों दाम रेट")
+WHETHER = _phrases("ki nahi,ya nahi,कि नहीं,या नहीं")  # "maggi hai ki nahi"
 STORE = [(topic, _phrases(p)) for topic, p in [
     ("due_today", "kaun aayega,kaun aane wala,kaun aa raha,due today,who is coming,कौन आएगा,कौन आने वाला,कौन आ रहा"),
     ("missed", "missed,miss hua,miss hui,nahi mila,nahi de paye,khali haath,मिस,नहीं मिला,नहीं दे पाए,खाली हाथ"),
@@ -251,29 +278,79 @@ def quick_parse(text: str) -> Turn | None:
         return Turn(intent="confirm", lang=lang)
     if _only(tokens, GREETING):
         return Turn(intent="greeting", lang=lang)
-    if _only(tokens, NEGATION, CONFIRM) or all(w in FILLER for w in tokens):
+    rest = [w for w in _take(_take(tokens, CHATTER)[0], CONFIRM)[0] if w not in NOT]
+    if _only(tokens, NEGATION, CONFIRM) or all(w in NOISE for w in rest):  # "haan, ruko" too: never confirm on that
         return Turn(intent="other", lang=lang)
     return None
 
 
+_CHATTER_ROMAN = sorted({tuple(romanise(" ".join(p)).split()) for p in [*CHATTER, *CONFIRM, *([w] for w in NOT | FILLER if w not in ("ji", norm("जी")))]},
+                        key=len, reverse=True)
+_NOT_ITEM = {romanise(w) for w in NOISE | set(NUMBERS) | {p[0] for p in MORE}} - {"paav", "pav", "pao", ""}  # pav is bread
+
+
+def without_chatter(say: str) -> str:
+    """The item words of a `say`, without chatter around them; "" if chatter and numbers are all there is."""
+    words = _take(say.split(), [list(p) for p in _CHATTER_ROMAN])[0]
+    return "" if all(w in _NOT_ITEM or _number(w) is not None and w not in PAV for w in words) else " ".join(words)
+
+
 # ---------- step C: rules ----------
 
+PAV = ("pav", "paav", "pao", norm("पाव"))
+LAST_, USUAL_, REMOVE_, GIVE_ = MARKS = ("<last>", "<usual>", "<remove>", "<give>")
+
+
 def _segments(text: str) -> list[list[str]]:
-    """Split on commas, aur, and, और, and sentence ends. "ek aur doodh" (one more milk) stays together."""
+    """Split on commas, aur, and, और, and sentence ends, without chatter. "ek aur doodh" (one more milk) stays together,
+    with its "aur"."""
     out = []
     for part in re.split(r"[,;+&।?!\n]|\.(?!\d)", text):
         seg: list[str] = []
-        for w in _tokens(part):
+        for w in _take(_tokens(part), CHATTER)[0]:
             if w in ("aur", "and", "और", "or"):
-                lead = [x for x in seg if x not in NOISE and not any(x == p[0] for p in CONFIRM)]
+                lead = [x for x in seg if x not in NOISE and x not in NOT and not any(x == p[0] for p in CONFIRM)]
                 if len(lead) == 1 and _number(lead[0]) is not None:
-                    continue  # number + aur = "more"
+                    seg.append("aur")  # number + aur = "more"
+                    continue
                 out.append(seg)
                 seg = []
             else:
                 seg.append(w)
         out.append(seg)
     return [s for s in out if s]
+
+
+def _has_item(tokens: list[str]) -> bool:
+    return any(w not in NOISE and w not in MARKS and w not in NOT and [w] not in MORE and (_number(w) is None or w in PAV) for w in tokens)
+
+
+def _clauses(segments: list[list[str]]) -> list[tuple[list[str], bool, bool]]:
+    """Cut each segment after a verb ("biscuit hata do | ek bread de do") and at "nahi". Returns (tokens with verbs as marks,
+    this was turned down, this corrects something said before)."""
+    out, correcting = [], False
+    for seg in segments:
+        for phrases, mark in ((LAST_TIME, LAST_), (USUAL, USUAL_), (REMOVE, REMOVE_), (GIVE, GIVE_)):
+            seg = _take(seg, phrases, mark)[0]
+        cur: list[str] = []
+        for i, w in enumerate(seg):
+            if w in NOT:
+                if _has_item(cur):
+                    if seg[i + 1 : i + 2] and seg[i + 1] in NOT_THERE:
+                        cur = []  # "doodh nahi hai": a remark, not a wish
+                    else:
+                        out.append((cur, True, False))
+                elif not out:
+                    correcting = True  # "nahi nahi, teen maggi", "do nahi teen maggi"
+                cur = []
+                continue
+            cur.append(w)
+            if w in (REMOVE_, GIVE_) and _has_item(cur) and _has_item(seg[i + 1 :]):
+                out.append((cur, False, correcting))
+                cur = []
+        if cur:
+            out.append((cur, False, correcting))
+    return out
 
 
 def _pairs(tokens: list[str]) -> list[tuple[list[str], float | None, str | None]]:
@@ -314,21 +391,21 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
     """The whole job without a model. Less clever than one: unknown words become the item."""
     if quick := quick_parse(text):
         return quick
-    lang, all_tokens = detect_lang(text), _tokens(text)
+    lang, heard = detect_lang(text), _tokens(text)
+    all_tokens = _take(heard, CHATTER)[0]
     numbers = any(_number(w) is not None for w in _take(all_tokens, GIVE + SET + REMOVE)[0] if w not in ("a", "an"))
     for topic, phrases in STORE:
-        if not numbers and _has(all_tokens, phrases):
+        if not numbers and _has(heard, phrases):
             return Turn(intent="store", lang=lang, store_topic=topic)
-    if not numbers and any(w in QUESTION for w in all_tokens):
+    if not numbers and (any(w in QUESTION for w in all_tokens) or _has(all_tokens, WHETHER)):
         return Turn(intent="other", lang=lang)
 
     on_bill = {w for name in bill_items for w in norm(name).split()}
     found = []  # (words, number, unit, action, ref, segment had a verb)
-    for seg in _segments(text):
-        seg, last = _take(seg, LAST_TIME)
-        seg, usual = _take(seg, USUAL)
-        seg, remove = _take(seg, REMOVE)
-        seg, give = _take(seg, GIVE)
+    refused = None  # the item a "nahi" just turned down
+    for seg, turned_down, correcting in _clauses(_segments(text)):
+        last, usual, remove, give = (m in seg for m in MARKS)
+        seg, more = _take([w for w in seg if w not in MARKS], MORE)
         before_set = seg
         seg, set_ = _take(seg, SET)
         if not remove and not set_ and not give and len(seg) > 1 and seg[-1] in ("do", "दो"):
@@ -336,18 +413,29 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
         # Confirm words are never part of an item: "haan, do kar do"
         seg = _take(seg, [p for p in CONFIRM if p[0] not in ("kar", "कर")])[0]
         pairs = _pairs(seg)
+        if refused and len(pairs) == 1 and pairs[0][1] is not None and romanise(" ".join(pairs[0][0])) in ("", romanise(" ".join(refused[0]))):
+            pairs, correcting = [(refused[0], *pairs[0][1:])], True  # "maggi do nahi teen", "do maggi nahi teen maggi"
+            if refused in found:
+                found.remove(refused)
+        refused = None
         if (last or usual) and not pairs:
             pairs = [([], None, None)]
         for words, n, unit in pairs:
-            if not words and not (last or usual or set_ or remove):
+            correct = correcting and n is not None and not more and not remove and bool(bill_items)
+            if not words and not (last or usual or set_ or remove or correct):
                 continue
-            action = "remove" if remove else "add"
+            action = "remove" if remove or turned_down else "set" if correct else "add"
             if set_ and n is not None and not remove:
                 # "doodh do kar do" = make it two. "do maggi kar do" is an order, unless Maggi is on the bill.
                 number_last = before_set != seg and bool(words) and seg and _number(seg[-1]) is not None
-                if not words or number_last or on_bill & set(words):
+                if not words or number_last or on_bill & {*words, *romanise(" ".join(words)).split()}:
                     action = "set"
-            found.append([words, n, unit, action, "last_time" if last else "usual" if usual else None, give or set_ or remove])
+            found.append([words, n, unit, action, "last_time" if last else "usual" if usual else None,
+                          give or set_ or remove or turned_down])
+            if turned_down:
+                refused = found[-1]
+                if not bill_items:  # nothing to take off
+                    found.pop()
     # "biscuit aur doodh hata do": the verb at the end also covers bare items before it
     for i in range(len(found) - 2, -1, -1):
         if found[i + 1][3] == "remove" and found[i][1] is None and not found[i][5] and bill_items:
@@ -356,7 +444,8 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
     items = [Item(say=romanise(" ".join(w)), qty=n if n is not None else (0 if action == "remove" else 1),
                   unit=unit, action=action, ref=ref) for w, n, unit, action, ref, _ in found]
     # A long sentence with one "item", no number, no verb like "dena" and no "pichli baar" is just talk
-    chatty = len(items) == 1 and len(all_tokens) > 5 and not numbers and not found[0][5] and not items[0].ref
+    length = len(heard) if items and len(items[0].say.split()) > 1 else len([w for w in all_tokens if w not in FILLER])
+    chatty = len(items) == 1 and length > 5 and not numbers and not found[0][5] and not items[0].ref
     if not items or chatty:
         return Turn(intent="other", lang=lang)
     change = bool(bill_items) or any(i.action != "add" for i in items)

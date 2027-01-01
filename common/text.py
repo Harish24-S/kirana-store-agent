@@ -6,13 +6,15 @@ from rapidfuzz import fuzz
 
 NUKTA = "\u093c"
 DROP = str.maketrans({NUKTA: None, "\u200c": None, "\u200d": None, "\u0901": "\u0902"})  # chandrabindu -> anusvara
+# The speech recogniser sometimes writes Hindi in Gurmukhi letters ("ਦੋ ਮੈਗੀ"). Both blocks have the same layout.
+GURMUKHI = {c: c - 0x100 for c in range(0x0A01, 0x0A70)} | {0x0A3C: None, 0x0A70: 0x0902, 0x0A71: None}
 HALF_NASAL = re.compile("[ङञणन]\u094d(?=[क-ध])|म\u094d(?=[प-भ])")  # अण्डे / अन्डे -> अंडे
 
 
 def norm(s: str | None) -> str:
     """Lowercase words separated by single spaces. Spelling variants of the same Hindi word come out equal
-    (nukta, chandrabindu/anusvara, half nasals). rapidfuzz's default_process would delete Hindi vowel signs."""
-    s = unicodedata.normalize("NFD", (s or "").lower()).translate(DROP)
+    (nukta, chandrabindu/anusvara, half nasals, Gurmukhi letters). rapidfuzz's default_process would delete Hindi vowel signs."""
+    s = unicodedata.normalize("NFD", (s or "").lower()).translate(GURMUKHI).translate(DROP)
     s = unicodedata.normalize("NFC", HALF_NASAL.sub("\u0902", s))
     return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in s).split())
 

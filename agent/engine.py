@@ -34,7 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
-from agent.parser import Item, Parser, ParseResult, spoken_word  # noqa: E402
+from agent.parser import Item, Parser, ParseResult, _number, _tokens, romanise, spoken_word, without_chatter  # noqa: E402
 from agent.phrases import Heard, N, P, Rs, Say, compose, short_name  # noqa: E402
 from common.text import norm  # noqa: E402
 
@@ -133,16 +133,45 @@ BASE = {"kg": 1000, "l": 1000, "g": 1, "ml": 1, "pcs": 1, "dozen": 12}
 def packs(qty: float, unit: str | None, name: str) -> tuple[int, N | None]:
     """How many whole packs of this product the customer's amount means, always rounded up.
     Returns (packs, pack size) with a size only if they get more than they asked for, so the agent can say so.
+    A plain number of something sold by the piece means pieces: 8 eggs (6 pcs) -> (2, 6 pcs). unit "pack" means packs.
     0.5 kg of "Sugar Loose 1kg" -> (1, 1 kg); 5 kg of a 5 kg bag -> (1, None); 1 dozen of eggs (6 pcs) -> (2, None)."""
     m = SIZE.search(name)
     size = float(m[1]) * BASE[m[2].lower()] if m else None
     by_piece = bool(m) and m[2].lower() == "pcs"
-    if unit is None or size is None or (unit == "dozen") != by_piece:
+    if by_piece and unit is None:
+        unit = "pcs"
+    if unit in (None, "pack") or size is None or (unit in ("dozen", "pcs")) != by_piece:
         # No measure, or one that says nothing about this pack: a dozen Maggi is 12 packets
         return max(1, math.ceil(qty * (12 if unit == "dozen" else 1))), None
     asked = qty * BASE[unit]  # people say "ek kilo doodh", so grams and millilitres count the same
     count = max(1, math.ceil(asked / size - 1e-9))
     return count, N(round(float(m[1])), m[2].lower()) if count * size > asked + 1e-9 else None
+
+
+PACK_WORDS = {romanise(w) for w in "packet packets pack packs pouch box boxes carton dibba dibbe पैकेट पैकिट पैक पाउच डिब्बा डिब्बे".split()}
+LINK_WORDS = {romanise(w) for w in "of the ka ke ki का के की".split()}
+
+
+def said_packs(item: Item, text: str) -> bool:
+    """True if the customer counted this item in packs: "do packet ande", "ande ke do packet", "ek tray ande".
+    Parsers drop the word "packet", so this looks at the sentence, next to the item."""
+    say = item.say.split()
+    if "tray" in say or "trays" in say:
+        return True
+    raw = _tokens(text)
+    words = [romanise(w) for w in raw]
+    numbers = [_number(w) for w in raw]
+    for i, w in enumerate(words):
+        if w not in PACK_WORDS:
+            continue
+        counted = i > 0 and numbers[i - 1] is not None
+        if (numbers[i - 1] if counted else 1) != item.qty:
+            continue
+        after = next((x for x in words[i + 1 :] if x not in LINK_WORDS), None)
+        before = next((x for x in reversed(words[: i - counted]) if x not in LINK_WORDS), None)
+        if say and (after == say[0] or before == say[-1]):
+            return True
+    return False
 
 
 # ---------- MCP connections ----------
@@ -361,13 +390,15 @@ class StoreEngine:
         return bool(old) and new[: len(old)] == old
 
     async def _act(self, s: CounterSession, text: str, turn, before: dict, redo: bool, emit) -> None:
+        # Whatever the parser made of "nahi nahi" or "ruko", chatter is not an item and is never "not sold here"
+        items = [i.model_copy(update={"say": say}) for i in turn.items if (say := without_chatter(i.say)) or not i.say]
         if turn.intent not in ("confirm", "cancel"):  # "ok" says nothing about the language
             s.heard_language(turn.lang)
         half_done = s.bill is not None and s.bill["status"] == "confirmed"  # a confirm stopped by an error: finish it first
         if turn.intent == "confirm" or (half_done and turn.intent in ("order", "change", "cancel")):
             await self._confirm_turn(s, redo, emit)
-        elif turn.intent in ("order", "change") and turn.items:
-            await self._order(s, text, turn.items, before, emit)
+        elif turn.intent in ("order", "change") and items:
+            await self._order(s, text, items, before, emit)
         elif turn.intent == "cancel":
             had_bill = s.bill is not None or (redo and bool(before["qtys"]))
             await self._cancel(s, emit)
@@ -403,6 +434,8 @@ class StoreEngine:
         notes: list[tuple[str, dict]] = []
         ask = None  # a question that replaces "shall I confirm?"
 
+        # "make it two" and "packet" count packs; "teen ande" counts eggs
+        items = [i.model_copy(update={"unit": "pack"}) if i.unit is None and (not i.say or said_packs(i, text)) else i for i in items]
         items, no_usual = self._expand(s, items)
         found = await asyncio.gather(*(self._find(s, i, target) for i in items))
         for item, f in zip(items, found):
@@ -419,7 +452,7 @@ class StoreEngine:
                 if pid not in target:
                     notes.append(("not_on_bill", {"a": P(product)}))
                     continue
-                keep = target[pid] - math.ceil(item.qty) if item.qty else 0
+                keep = target[pid] - packs(item.qty, item.unit, product["name"])[0] if item.qty else 0
                 if keep > 0:
                     target[pid] = keep
                     notes.append(("set", {"a": P(product), "n": N(keep)}))
@@ -436,7 +469,8 @@ class StoreEngine:
                 continue
             count, size = packs(item.qty, item.unit, product["name"])
             if size:
-                notes.append(("pack", {"a": P(product), "size": size}))
+                # "अंडे का पैकेट छह पीस का है": the product's own spoken name already has the six in it
+                notes.append(("pack", {"a": heard if size.unit == "pcs" and item.say else P(product), "size": size}))
             if f.get("no_record"):
                 notes.append(("no_record", {"b": P(product)}))
             if old := f.get("instead_of"):
@@ -489,7 +523,7 @@ class StoreEngine:
                 latest = {x["product_id"]: x["qty"] for v in reversed(s.visits) for x in v["items"]}
                 remembered = [(u["name"], latest.get(u["product_id"], 1)) for u in s.usual or []]
             nothing = nothing or not remembered
-            out += [Item(say=norm(name), qty=qty, ref=i.ref) for name, qty in remembered]
+            out += [Item(say=norm(name), qty=qty, unit="pack", ref=i.ref) for name, qty in remembered]
         return out, nothing
 
     async def _find(self, s: CounterSession, item: Item, on_bill: dict[int, int]) -> dict:
@@ -553,7 +587,9 @@ class StoreEngine:
 
         def fit(m):
             count, too_big = packs(item.qty, item.unit, m["name"])
-            return m["stock"] <= 0, too_big is not None, count
+            size = SIZE.search(m["name"])
+            pieces = int(size[1]) if size and size[2].lower() == "pcs" else 0  # eggs: get the fewest, 2 x 6 for eight
+            return m["stock"] <= 0, too_big is not None, count * pieces if too_big or item.unit == "pack" else 0, count
 
         return min(tied, key=fit)
 

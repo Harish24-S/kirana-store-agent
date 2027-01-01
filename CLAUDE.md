@@ -12,7 +12,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
 - `agent/`, Streamlit: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `app.py`, `dashboard.py`, `ui_common.py`: Streamlit UI
-- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py` covers the six bugs fixed before the voice work
+- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter) and h (eggs) came from live calls
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation
 - Planned, not built: `server/main.py`, `web/`
 
@@ -41,6 +41,9 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 ## Engine decisions
 
 - Parser output has one field more than the spec prompt asked for: `unit` (kg, g, l, ml, dozen). The engine turns measures into whole packs, always rounding up, and says so when the customer gets more than asked. Without it "5 kilo atta" would bill five 5 kg bags.
+- Chatter (nahi, ruko, arey, suno, wait, "kitna hua"...) is never an item. The rules strip it (`CHATTER`) and cut the sentence at verbs and at "nahi" (`_clauses`); the engine drops chatter-only items from any parser (`without_chatter`). A new chatter word goes in `CHATTER`, and must not be a product word (a test checks).
+- "maggi nahi, bread" removes Maggi. "nahi nahi teen maggi" corrects (set to 3); with "aur", "more" or "bhi" it adds.
+- Products named "(N pcs)": a plain number means pieces ("teen ande" = 1 pack). "packet", "tray", "make it two", history and the + button count packs (unit `pack`, set only by the engine, which looks for "packet" in the sentence).
 - `qty` 0 on a removal = the whole line. Empty `say` = the last item ("haan, do kar do"). "maggi do" = give Maggi (1); "maggi do kar do" = make it two.
 - A bare "nahi" never cancels: the bill stays open and the agent asks what to change.
 - A turn cut off while parsing is cancelled; after that it finishes in the background. The same sentence again (or a longer one that starts with it) starts from the bill as it was before.
@@ -57,7 +60,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Reply language comes from the parser, never from `msg.language`. Voice switches after 2 turns in a row (`switch_after`), typing after 1.
 - The voice (Ananya, env `VOICE_ID`) is a woman: feminine forms in `phrases.py` (a test checks). didi and behenji are filler words like bhaiya.
 - After 6 minutes the next sentence is still carried out (it may be the "haan"), then a goodbye ends the call. Idle level 2 ends it too.
-- Script the recogniser sends (`audira-multi`, one live call, 2 Hindi sentences): Devanagari throughout, no commas, number words instead of digits, and English loanwords in Devanagari too ("दीदी दो मैगी एक दूध और वो वाला बिस्किट जो पिछली बार लिया था", "हाँ कर दो"). So live parsing must not rely on commas or digits. English and mixed sentences are not tried live yet. The call record does not show the language tag.
+- Script the recogniser sends (`audira-multi`, two short live calls): mostly Devanagari, but "दो मैगी" once came in Gurmukhi letters ("ਦੋ ਮੈਗੀ", now read by `norm`) and "teen maggi" once as "Team Maggie." (not handled). In Devanagari: no commas, number words instead of digits, and English loanwords in Devanagari too ("दीदी दो मैगी एक दूध और वो वाला बिस्किट जो पिछली बार लिया था", "हाँ कर दो"). So live parsing must not rely on commas or digits. English sentences are not tried live yet. The call record does not show the language tag.
 - Brain tests use Voqalize's text driver: `uv run pytest -q tests/test_brain.py` (no network, no LLM).
 
 ## Working rules
@@ -70,6 +73,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-01: spec written, moved to Python 3.12, six bugs fixed (Devanagari, wrong matches, half-finished confirms, stock limit, server settings, SQLite locking), each with its own test file.
 - 2027-01-02: turn engine, parser, phrases and the free-tier budget built and tested. Live check with gpt-oss-20b: 16/20 at first; after a prompt fix 3 of the 4 misses passed (the other 16 were not rerun with the new prompt), and a code check now covers the last one. Median about 0.6 s and 610 tokens per call. 24 requests used.
 - 2027-01-02: voice brain built and tested with the text driver. First live call (PARSER_MODE=rules): demo order and confirm right, no errors. From end of speech to first audio 1.27 s and 1.10 s, of which about 0.94 s and 0.74 s is Voqalize deciding the customer has finished, and 0.16 s and 0.22 s is us including the network.
-- Not tried live yet: interruptions, English, idle, PARSER_MODE=auto.
+- 2027-01-02: second live call (talking over her): nothing was billed, because of Gurmukhi letters, "Team Maggie." and chatter read as an item. Fixed the letters and the chatter, and eggs are now counted in pieces. Tested with the rules parser and fake models only.
+- Not tried live yet: these fixes, English, idle, PARSER_MODE=auto.
 - FastAPI, uvicorn and httpx are installed but not used yet.
 - Next: the API and web page (none started), then real answers for the store topics (now "coming soon").
