@@ -94,7 +94,7 @@ def _phrases(s: str) -> list[list[str]]:
 
 NUMBERS = {norm(w): n for n, words in {
     0.25: "paav pav pao पाव", 0.5: "aadha adha aadhi adhi half आधा आधी", 0.75: "pauna पौना", 1: "ek one a an एक वन",
-    1.25: "sava sawa सवा", 1.5: "dedh डेढ़", 2: "do two दो टू", 2.5: "dhai dhaai adhai ढाई", 3: "teen three तीन थ्री",
+    1.25: "sava sawa सवा", 1.5: "dedh डेढ़", 2: "do two दो टू", 2.5: "dhai dhaai adhai ढाई", 3: "teen three तीन थ्री team टीम",
     4: "char chaar four चार", 5: "paanch panch five पाँच", 6: "chhe che chhah chah cheh six छह छः छे", 7: "saat seven सात",
     8: "aath ath eight आठ", 9: "nau nine नौ", 10: "das dus ten दस", 11: "gyarah gyara eleven ग्यारह",
     12: "barah bara twelve बारह", 15: "pandrah fifteen पंद्रह", 20: "bees twenty बीस", 25: "pachees pachchees पच्चीस",
@@ -147,6 +147,7 @@ SET = _phrases("kar do,kardo,kar dijiye,kar dena,make it,make,change to,change,s
 LAST_TIME = _phrases("pichli baar,pichhli baar,pichle baar,last time,last wala,wahi wala,wahi wali,wahi,woh wala,woh wali,wo wala,"
                      "wo wali,vo wala,same,पिछली बार,पिछले बार,वही वाला,वही वाली,वही,वो वाला,वो वाली,वह वाला")
 USUAL = _phrases("usual,hamesha wala,hamesha wali,hamesha,roz wala,roz wali,हमेशा वाला,हमेशा वाली,हमेशा,रोज़ वाला,रोज़ वाली")
+MISHEARD = _words("महंगी महँगी मेहंगी मेहँगी mahangi mahngi mehngi mehangi")  # "expensive": with a number before it, it was "maggi"
 NOISE = _words("mujhe mujhko humein hume mereko ko ka ki ke wala wali wale woh wo vo jo liya li lia tha thi the hai hain bhi aur "
                "zara ek-dam packet packets pack pouch piece pieces pcs of some i we from in it my bill me lena leta leti hoon hu "
                "kal aaj par lekin wahan se phir "
@@ -421,6 +422,8 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
         if (last or usual) and not pairs:
             pairs = [([], None, None)]
         for words, n, unit in pairs:
+            if n is not None and len(words) == 1 and words[0] in MISHEARD:
+                words = ["maggi"]
             correct = correcting and n is not None and not more and not remove and bool(bill_items)
             if not words and not (last or usual or set_ or remove or correct):
                 continue

@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common.db import get_conn, init_schema, run_effect  # noqa: E402
-from common.text import closeness, norm  # noqa: E402
+from common.text import closeness, norm, sound  # noqa: E402
 
 mcp = FastMCP("inventory")
 
@@ -39,6 +39,15 @@ def _score(q: str, fields: list[str]) -> float:
     words = q.split()
     return max(max(closeness(q, f) for f in fields),
                sum(max(closeness(w, v) for v in vocab) for w in words) / len(words))
+
+
+def _sound_score(q: str, fields: list[str]) -> float:
+    """The same average over the words, but for words that only sound alike ("mahagee" = maggi). Used when nothing is spelled
+    alike. Keys under 4 letters are too short to tell words apart (mug, dal)."""
+    vocab = {w for f in fields for w in f.split()}
+    sounds = {sound(w) for w in vocab}
+    words = q.split()
+    return sum(90.0 if len(sound(w)) >= 4 and sound(w) in sounds else max(closeness(w, v) for v in vocab) for w in words) / len(words)
 
 
 def _card(p: dict, score: float | None = None) -> dict:
@@ -72,6 +81,9 @@ def search_products(query: str, limit: int = 3) -> dict:
         products = conn.execute("SELECT * FROM products").fetchall()
 
     scored = [(s, p) for p in products if (s := _score(q, _fields(p))) >= MIN_SCORE]
+
+    if not scored:
+        scored = [(s, p) for p in products if (s := _sound_score(q, _fields(p))) >= MIN_SCORE]
 
     # Best score first; among ties, prefer items that are in stock.
     scored.sort(key=lambda sp: (sp[0], sp[1]["stock"] > 0, sp[1]["stock"]), reverse=True)

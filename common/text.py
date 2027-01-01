@@ -5,7 +5,7 @@ import unicodedata
 from rapidfuzz import fuzz
 
 NUKTA = "\u093c"
-DROP = str.maketrans({NUKTA: None, "\u200c": None, "\u200d": None, "\u0901": "\u0902"})  # chandrabindu -> anusvara
+DROP = str.maketrans({NUKTA: None, "\u200c": None, "\u200d": None, "\u0901": "\u0902", "\u0945": "\u0947"})  # chandrabindu -> anusvara, मॅ -> मे
 # The speech recogniser sometimes writes Hindi in Gurmukhi letters ("ਦੋ ਮੈਗੀ"). Both blocks have the same layout.
 GURMUKHI = {c: c - 0x100 for c in range(0x0A01, 0x0A70)} | {0x0A3C: None, 0x0A70: 0x0902, 0x0A71: None}
 HALF_NASAL = re.compile("[ङञणन]\u094d(?=[क-ध])|म\u094d(?=[प-भ])")  # अण्डे / अन्डे -> अंडे
@@ -24,3 +24,15 @@ def closeness(a: str, b: str) -> float:
     Under 5 letters one wrong letter makes another word (surf/sugar, pen/ramen), so those must be near-exact."""
     score = fuzz.ratio(a, b)
     return score if score >= (86 if min(len(a), len(b)) < 5 else 80) else 0.0
+
+
+SOUNDS = [(re.compile(a), b) for a, b in [
+    ("ch", "C"), ("sh", "s"), ("ph", "f"), ("h", ""), ("[ckq]+", "k"), ("w", "v"), ("z", "j"), ("x", "ks"),  # aspirates: महगी = मागी
+    ("ie$|ee|y", "i"), ("oo", "u"), ("[ae]+i(?=.)|[ae]+", "a"), ("o", "u"), (r"(.)\1+", r"\1")]]
+
+
+def sound(word: str) -> str:
+    """A rough key for how a Roman word sounds: maggi, maggie, megee and mahagee are all "magi"."""
+    for pattern, to in SOUNDS:
+        word = pattern.sub(to, word)
+    return word
