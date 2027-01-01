@@ -40,7 +40,7 @@ TURN_TIMEOUT = 60  # seconds per turn, then a friendly error
 HISTORY = 8
 PREVIEW = 300
 # Tools sent to the LLM (free-tier token budgets are tight). The registry still holds every server tool.
-HIDDEN_TOOLS = {"customer_memory__find_customer", "customer_memory__create_customer", "inventory__check_stock",
+HIDDEN_TOOLS = {"customer_memory__find_customer", "customer_memory__create_customer", "customer_memory__get_customer", "inventory__check_stock",
                 "supplier__get_supplier_for_products", "supplier__list_reorder_drafts",
                 "inventory__get_top_seller", "inventory__list_products", "billing__cancel_draft_bill"}
 

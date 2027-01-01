@@ -17,7 +17,7 @@ from rapidfuzz import fuzz
 from rapidfuzz.utils import default_process
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from common.db import get_conn, init_schema, run_effect  # noqa: E402
+from common.db import get_conn, init_schema, run_effect, walk_in_customer_id  # noqa: E402
 from common.text import closeness, norm  # noqa: E402
 
 mcp = FastMCP("customer_memory")
@@ -84,6 +84,16 @@ def find_customer(query: str) -> dict:
         if score > best_score:
             best, best_score = c, score
     return _card(best) if best and best_score >= NAME_MIN else {"found": False}
+
+
+@mcp.tool()
+def get_customer(customer_id: int) -> dict:
+    """One customer by id. 0 = the shared walk-in customer.
+    Returns {found: true, customer_id, name, phone, notes, spoken_hi} or {found: false}.
+    """
+    with get_conn() as conn:
+        c = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id or walk_in_customer_id(),)).fetchone()
+    return {**_card(c), "spoken_hi": c["spoken_hi"]} if c else {"found": False}
 
 
 @mcp.tool()

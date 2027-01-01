@@ -1,0 +1,285 @@
+"""The Voqalize brain: a thin adapter that gives agent/engine.py a voice. No business logic here.
+
+    async with StoreEngine() as engine:
+        await serve(brain_factory(engine), version="1.0.0", cortex_url=..., api_key=...)
+
+Voqalize listens, decides when the customer has finished, handles interruptions and fills short waits. One KiranaBrain
+serves one call:
+- The engine's Show events become screen actions (session.on_show -> session.dispatch), also after an interruption.
+- Each Say becomes one unit of speech plus a caption.
+- Taps on the page (on_rtvi) change the bill silently: a brain cannot speak there.
+
+session.init (all optional): session_id = carry on with that CounterSession (voice <-> typing), customer_id (default: Rohan
+Sharma; an unknown id is a walk-in), lang = "hi" | "en".
+"""
+import os
+import re
+import sys
+import time
+from contextlib import aclosing
+from pathlib import Path
+from typing import Literal
+
+from loguru import logger
+from voqalize.sdk import (Action, AppEvent, AppEvents, Brain, RequestRejected, SpeechChunk, SpeechEnd, SpeechStart, TurnStep,
+                          Unsupported)
+from voqalize.sdk.wire import Config, IdleConfig, LateConfig, SttConfig, TtsConfig
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent.engine import CounterSession, Show, StoreEngine  # noqa: E402
+from agent.parser import ParseResult  # noqa: E402
+from agent.phrases import LATE, Name, Rs, Say, compose  # noqa: E402
+
+DEFAULT_VOICE = "aurivox-1/ananya"
+DEFAULT_CUSTOMER = 1  # Rohan Sharma, for a Playground call, which sends no init
+MAX_CALL_SECONDS = 6 * 60  # a public link must not use up the credits
+IDLE_MS = 20_000
+LATE_MS = 9_000
+MAX_SENTENCE = 240  # characters; the voice stays silent for a sentence over about 500
+
+
+# ---------- screen actions (brain -> page): the contract in docs/VOICE_SPEC.md ----------
+
+class BillUpdated(Action, name="bill_updated"):
+    bill: dict | None
+
+
+class ItemFocus(Action, name="item_focus"):
+    product_id: int
+    state: Literal["found", "added", "removed", "out_of_stock"]
+
+
+class ItemSwapped(Action, name="item_swapped"):
+    from_id: int
+    from_name: str
+    to_id: int
+    to_name: str
+
+
+class OrderConfirmed(Action, name="order_confirmed"):
+    bill: dict
+    stock: list[dict]
+    low: list[dict]
+    reorders: list[dict]
+
+
+class ViewChanged(Action, name="view_changed"):
+    view: Literal["counter", "store"]
+
+
+class StoreCard(Action, name="store_card"):
+    kind: str
+    title: str
+    rows: list[dict]
+
+
+class Caption(Action, name="caption"):
+    who: Literal["agent", "customer"]
+    text: str
+
+
+class ToolCalled(Action, name="tool_called"):
+    server: str
+    tool: str
+    ms: int
+    ok: bool
+
+
+ACTIONS = {cls.__voqal_action__: cls for cls in
+           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, ViewChanged, StoreCard, Caption, ToolCalled)}
+
+
+# ---------- page events (page -> brain) ----------
+
+class QtySet(AppEvent, name="qty_set"):
+    bill_id: int
+    product_id: int
+    qty: int
+
+
+class ItemRemoved(AppEvent, name="item_removed"):
+    bill_id: int
+    product_id: int
+
+
+class BillCancelled(AppEvent, name="bill_cancelled"):
+    bill_id: int
+
+
+EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled)
+
+
+# ---------- speech ----------
+
+def chunks(text: str) -> list[str]:
+    """One chunk per sentence, each ending in punctuation. A very long sentence is cut at a comma or a space."""
+    stop = "।" if re.search("[\u0900-\u097f]", text) else "."
+    out = []
+    for sentence in re.findall(r"\S.*?(?:[।.?!]+(?=\s|$)|$)", text, re.S):
+        while len(sentence) > MAX_SENTENCE:
+            head = sentence[:MAX_SENTENCE]
+            cut = max(head.rfind(", "), 0) or max(head.rfind(" "), 0) or MAX_SENTENCE
+            out.append(sentence[:cut] + stop)
+            sentence = sentence[cut:].lstrip(", ")
+        if sentence:
+            out.append(sentence if sentence[-1] in "।.?!" else sentence + stop)
+    return [c + " " for c in out[:-1]] + out[-1:]
+
+
+class KiranaBrain(Brain):
+    def __init__(self, engine: StoreEngine):
+        self.engine = engine
+        self.counter = CounterSession({"id": None, "name": "Walk-in", "walk_in": True})  # until on_session_start
+        self.started = time.monotonic()
+        self.voice = os.getenv("VOICE_ID") or DEFAULT_VOICE
+        self.voice_language: str | None = None  # what the voice is set to now
+        self.attached = False
+        self.spoken_turns: dict[int, dict] = {}  # speech_id -> the engine's turn, until we know if it was heard
+
+    # ---------- start and end ----------
+
+    async def on_session_start(self, session) -> None:
+        init = session.init or {}
+        language = init["lang"] if init.get("lang") in ("hi", "en") else None
+        try:
+            known = self.engine.sessions.get(str(init.get("session_id")))
+            if known:
+                self.counter, self.attached = known, True
+                known.language = language or known.language
+            else:
+                self.counter = await self.engine.open_session(_customer_id(init), language or "hi")
+        except Exception:  # an error here would end the call
+            logger.exception("could not load the customer; going on as a walk-in")
+        self.counter.switch_after = 2  # one odd turn is not a new language
+        self.counter.on_show, self.counter.on_parse = self._on_show, self._on_parse
+        await self._set_voice(session, first=True)
+
+    async def on_session_end(self, session) -> None:
+        if self.counter.on_show == self._on_show:  # not if a newer call has taken over
+            self.counter.on_show = self.counter.on_parse = None
+            self.counter.switch_after = 1
+
+    async def greet(self, session) -> str:
+        s = self.counter
+        if s.bill:  # came over from typing
+            session.dispatch(BillUpdated(bill=self.engine.view(s)))
+            ending = ("other_open", {"total": Rs(s.bill["total"])})
+        elif s.visits and not s.walk_in:
+            ending = ("welcome_back", {"name": Name(s.customer)})
+        else:
+            ending = "welcome_new"
+        say = compose(s.language, [], ending)
+        session.dispatch(Caption(who="agent", text=say.screen))
+        return say.voice
+
+    async def _set_voice(self, session, first: bool = False) -> None:
+        """Voice and language, if they are not set already. Voqalize wants both legs of a language every time."""
+        language = self.counter.language
+        if language == self.voice_language:
+            return
+        for voice in dict.fromkeys((self.voice, DEFAULT_VOICE)):  # a wrong VOICE_ID must not make the shop mute
+            try:
+                await session.configure(Config(
+                    stt=SttConfig(model="audira-multi", languages=["hi", "en"]),
+                    tts=TtsConfig(voice=voice, language=language),
+                    idle=IdleConfig(timeout_ms=IDLE_MS) if first else None,
+                    late=LateConfig(after_ms=LATE_MS, text=LATE[language])))
+                self.voice, self.voice_language = voice, language
+                return
+            except (RequestRejected, Unsupported, TimeoutError) as e:
+                logger.error("voice {} in {} was not set: {}", voice, language, e)
+
+    # ---------- turns: the only places that may speak ----------
+
+    async def on_user_message(self, session, msg):
+        last_turn = time.monotonic() - self.started >= MAX_CALL_SECONDS
+        try:
+            try:
+                session.dispatch(Caption(who="customer", text=msg.text))
+                async with aclosing(self.engine.handle(self.counter, msg.text)) as events:
+                    async for event in events:
+                        if isinstance(event, Say):
+                            await self._set_voice(session)
+                            async for speech in self._speak(session, event, self.counter.last_turn):
+                                yield speech
+            except Exception:
+                logger.exception("turn failed")
+                async for speech in self._speak(session, compose(self.counter.language, [], "error")):
+                    yield speech
+            if last_turn:  # the sentence above still counts: it may have been the "haan"
+                async for speech in self._speak(session, compose(self.counter.language, [], "time_up")):
+                    yield speech
+        finally:
+            if last_turn:  # also if the customer talks over the goodbye
+                session.end("time_limit")
+
+    async def on_user_idle(self, session, idle):
+        if idle.level == 1:
+            async for speech in self._speak(session, compose(self.counter.language, [], "idle_open" if self.counter.bill else "idle")):
+                yield speech
+            return
+        async for speech in self._speak(session, compose(self.counter.language, [], "goodbye")):
+            yield speech
+        session.end("idle")  # after the goodbye, so it plays to the end
+
+    async def _speak(self, session, say: Say, turn: dict | None = None):
+        session.dispatch(Caption(who="agent", text=say.screen))
+        start = SpeechStart()
+        yield start
+        if turn:
+            self.spoken_turns[start.speech_id] = turn
+        for chunk in chunks(say.voice):
+            yield SpeechChunk(chunk)
+        yield SpeechEnd()
+
+    async def on_finalize(self, session, fin) -> None:
+        """handle() counts a reply as heard once it is sent. If the customer cut off the audio, it was not, and the same
+        sentence again must not add the items twice."""
+        turn = self.spoken_turns.pop(fin.speech_id, None)
+        if turn and fin.interrupted:
+            turn["heard"] = False
+
+    # ---------- the page ----------
+
+    async def on_rtvi(self, session, msg) -> None:
+        match EVENTS.parse(msg):
+            case QtySet() as e:
+                events = await self.engine.set_qty(self.counter, e.bill_id, e.product_id, e.qty)
+            case ItemRemoved() as e:
+                events = await self.engine.remove_item(self.counter, e.bill_id, e.product_id)
+            case BillCancelled() as e:
+                events = await self.engine.cancel_bill(self.counter, e.bill_id)
+            case _:
+                return
+        for event in events:  # no speech here, so "only 5 left" is shown
+            if isinstance(event, Say):
+                session.dispatch(Caption(who="agent", text=event.screen))
+
+    def _on_show(self, show: Show) -> None:
+        self.session.dispatch(ACTIONS[show.action](**show.payload))
+        if show.action == "tool_called":
+            self._report(TurnStep(kind="mcp", name=f"{show.payload['server']}.{show.payload['tool']}", duration_ms=show.payload["ms"]))
+
+    def _on_parse(self, parsed: ParseResult) -> None:
+        counts = {f"{k}_tokens": parsed.tokens[v] for k, v in (("input", "prompt"), ("output", "completion")) if parsed.tokens.get(v)}
+        self._report(TurnStep(kind="model" if parsed.model else "parser", name=parsed.model or parsed.source,
+                              duration_ms=parsed.ms, counts=counts))
+
+    def _report(self, step: TurnStep) -> None:
+        try:
+            self.session.report_step(step)
+        except (ValueError, Unsupported):  # a button tap belongs to no turn
+            pass
+
+
+def _customer_id(init: dict) -> int:
+    """0 (the walk-in) for anything that is not an id."""
+    try:
+        return int(init.get("customer_id", DEFAULT_CUSTOMER))
+    except (TypeError, ValueError):
+        return 0
+
+
+def brain_factory(engine: StoreEngine):
+    """What serve() wants: a function without arguments that makes one brain per call."""
+    return lambda: KiranaBrain(engine)

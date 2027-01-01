@@ -16,13 +16,17 @@ STOPPING HALFWAY (the customer talks over the agent). handle() can be dropped at
 - If the reply was not heard to the end and the next sentence is the same one (or continues it), the turn starts again from
   the bill as it was before, so nothing is added twice. Any other sentence builds on what is on the screen.
 - Confirming runs once per bill in its own task; asking again waits for that same task.
+- With session.on_show set (the voice brain does this), every Show goes straight to that callback, also after the turn was
+  cut off, and handle() yields only Say. So the page always ends up with what really happened.
 """
 import asyncio
 import json
+import logging
 import math
 import re
 import sys
 import time
+import uuid
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -34,9 +38,11 @@ from agent.parser import Item, Parser, ParseResult, spoken_word  # noqa: E402
 from agent.phrases import Heard, N, P, Rs, Say, compose, short_name  # noqa: E402
 from common.text import norm  # noqa: E402
 
+log = logging.getLogger(__name__)
+MAX_SESSIONS = 200  # remembered for switching between voice and typing; the oldest is forgotten first
 CALL_TIMEOUT = 10.0  # seconds for one MCP call
 READS = {"search_products", "check_stock", "suggest_alternatives", "get_low_stock", "get_top_seller", "list_products", "get_bill",
-         "find_customer", "get_purchase_history", "get_last_purchased", "get_supplier_for_products", "list_reorder_drafts"}
+         "find_customer", "get_customer", "get_purchase_history", "get_last_purchased", "get_supplier_for_products", "list_reorder_drafts"}
 SERVERS = dict(zip(["inventory", "billing", "customer_memory", "supplier"], SERVER_FILES))
 
 
@@ -53,8 +59,13 @@ Event = Say | Show
 @dataclass
 class CounterSession:
     """One customer at the counter."""
-    customer: dict  # {"id", "name", "walk_in": bool}
+    customer: dict  # {"id", "name", "walk_in": bool, "spoken_hi"}
     language: str = "hi"
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    on_show: Callable[[Show], None] | None = None  # see STOPPING HALFWAY
+    on_parse: Callable[[ParseResult], None] | None = None  # told about every parse, for timing
+    switch_after: int = 1  # sentences in a row in the other language before replies switch to it
+    other_language: int = 0  # how many there have been
     bill: dict | None = None  # the open draft, as the billing server returned it
     usual: list[dict] | None = None  # the customer's usual items; None = not loaded yet
     visits: list[dict] = field(default_factory=list)
@@ -77,9 +88,25 @@ class CounterSession:
     def snapshot(self) -> dict:
         return {"qtys": self.qtys(), "tags": dict(self.tags), "swaps": dict(self.swaps), "last_product": self.last_product}
 
+    def heard_language(self, lang: str) -> None:
+        self.other_language = self.other_language + 1 if lang != self.language else 0
+        if self.other_language >= self.switch_after:
+            self.language, self.other_language = lang, 0
+
     def clear_bill(self) -> None:
         self.bill, self.last_product = None, None
         self.tags, self.swaps = {}, {}
+
+
+def _deliver(session: CounterSession, event: Event, otherwise: Callable[[Event], None]) -> None:
+    """A Show goes to session.on_show if there is one; everything else goes the normal way."""
+    if session.on_show is None or not isinstance(event, Show):
+        otherwise(event)
+        return
+    try:
+        session.on_show(event)
+    except Exception:  # noqa: BLE001  a screen problem must never stop a bill
+        log.exception("on_show failed for %s", event.action)
 
 
 @dataclass
@@ -192,6 +219,7 @@ class StoreEngine:
         self.parser = parser or Parser()
         self.servers = {name: _Server(name) for name in SERVERS}
         self.products: dict[int, dict] = {}  # id -> {name, category, spoken_hi}; names only, never prices or stock
+        self.sessions: dict[str, CounterSession] = {}  # by id, so voice and typing can share one
         self._confirms: dict[int, asyncio.Task] = {}
         self._stock_lock = asyncio.Lock()  # one confirm at a time checks and takes stock
         self._tasks: set[asyncio.Task] = set()  # turns still finishing
@@ -250,10 +278,29 @@ class StoreEngine:
             raise ToolFailed(f"{tool}: {out['error']}")
         return out
 
+    async def open_session(self, customer_id: int, language: str = "hi") -> CounterSession:
+        """A new counter session with the customer's name and history loaded. An unknown id becomes a walk-in."""
+        s = CounterSession({"id": None, "name": "Walk-in", "walk_in": True}, language)
+        before = _turn.set(_Turn(s, lambda event: None))  # so these calls are in the trace too
+        try:
+            for cid in dict.fromkeys((customer_id, 0)):  # 0 = the shared walk-in customer
+                c = await self.call("customer_memory", "get_customer", {"customer_id": cid})
+                if c.get("found"):
+                    s.customer = {"id": c["customer_id"], "name": c["name"], "spoken_hi": c["spoken_hi"],
+                                  "walk_in": c["name"] == "Walk-in"}
+                    break
+            await self._load_history(s)
+        finally:
+            _turn.reset(before)
+        while len(self.sessions) >= MAX_SESSIONS:
+            del self.sessions[next(iter(self.sessions))]
+        self.sessions[s.id] = s
+        return s
+
     # ---------- one turn ----------
 
     async def handle(self, session: CounterSession, text: str):
-        """Yields Say and Show in order. Every turn has at least one Say."""
+        """Yields Say and Show in order; only Say if session.on_show is set. Every turn has at least one Say."""
         events: asyncio.Queue = asyncio.Queue()
         state = {"parsing": True, "turn": None}
         task = asyncio.create_task(self._run(session, text, events, state))
@@ -274,7 +321,7 @@ class StoreEngine:
         def emit(event: Event) -> None:
             nonlocal said
             said = said or isinstance(event, Say)
-            events.put_nowait(event)
+            _deliver(session, event, events.put_nowait)
 
         try:
             async with session.lock:  # turns never overlap
@@ -282,6 +329,8 @@ class StoreEngine:
                 parsed = await self.parser.parse(text, names)
                 state["parsing"] = False  # from here on the turn finishes even if nobody listens
                 session.last_parse = parsed
+                if session.on_parse:
+                    session.on_parse(parsed)
                 kind = "order" if parsed.turn.intent == "change" else parsed.turn.intent
                 redo = self._is_repeat(session, text, kind)
                 before = session.last_turn["before"] if redo else session.snapshot()
@@ -290,12 +339,14 @@ class StoreEngine:
                 try:
                     await self._act(session, text, parsed.turn, before, redo, emit)
                 except Exception as e:  # noqa: BLE001  a failed turn still answers
+                    log.exception("turn failed")
                     session.trace.append({"server": "engine", "tool": "turn", "args": {"text": text}, "ms": 0, "ok": False,
                                           "result_preview": f"{type(e).__name__}: {e}"[:300]})
                     emit(compose(session.language, [], "error"))
                 if not said:
                     emit(compose(session.language, [], "other"))
         except Exception:  # noqa: BLE001  the parser itself broke
+            log.exception("parsing failed")
             emit(compose(session.language, [], "error"))
         finally:
             events.put_nowait(None)
@@ -311,7 +362,7 @@ class StoreEngine:
 
     async def _act(self, s: CounterSession, text: str, turn, before: dict, redo: bool, emit) -> None:
         if turn.intent not in ("confirm", "cancel"):  # "ok" says nothing about the language
-            s.language = turn.lang
+            s.heard_language(turn.lang)
         half_done = s.bill is not None and s.bill["status"] == "confirmed"  # a confirm stopped by an error: finish it first
         if turn.intent == "confirm" or (half_done and turn.intent in ("order", "change", "cancel")):
             await self._confirm_turn(s, redo, emit)
@@ -632,18 +683,21 @@ class StoreEngine:
     async def _button(self, s: CounterSession, bill_id: int, work) -> list[Event]:
         events: list[Event] = []
 
+        def emit(event: Event) -> None:
+            _deliver(s, event, events.append)
+
         async def run():
             async with s.lock:
-                _turn.set(_Turn(s, events.append))
+                _turn.set(_Turn(s, emit))
                 if not s.bill or s.bill["bill_id"] != bill_id:  # an old page: just show it the current bill
-                    events.append(Show("bill_updated", {"bill": self.view(s)}))
+                    emit(Show("bill_updated", {"bill": self.view(s)}))
                     return
                 s.last_turn = None  # the customer saw the bill and changed it: nothing to redo
                 try:
-                    await work(events.append)
+                    await work(emit)
                 except ToolFailed:
-                    events.append(Show("bill_updated", {"bill": self.view(s)}))
-                    events.append(compose(s.language, [], "error"))
+                    emit(Show("bill_updated", {"bill": self.view(s)}))
+                    emit(compose(s.language, [], "error"))
 
         task = asyncio.create_task(run())
         self._tasks.add(task)

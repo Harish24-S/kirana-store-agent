@@ -113,12 +113,25 @@ class Rs:
 
 
 @dataclass(frozen=True)
+class Name:
+    """A customer's first name: {"name", "spoken_hi"}."""
+    customer: dict
+
+    def voice(self, script: str) -> str:
+        return (self.customer.get("spoken_hi") if script == "deva" else None) or self.screen()
+
+    def screen(self) -> str:
+        return self.customer["name"].split()[0]
+
+
+@dataclass(frozen=True)
 class Say:
     voice: str
     screen: str
 
 
 # ---------- templates: Devanagari, Roman Hinglish, English ----------
+# The voice is a woman's: wherever the agent speaks about herself, use the feminine form (रही हूँ, not रहा हूँ).
 
 NOTES = {  # short clauses, joined with commas into the first sentence
     "swap": ("{a} खत्म है, {b} डाल दिया", "{a} khatam hai, {b} daal diya", "{a} is out of stock, so I added {b}"),
@@ -147,6 +160,13 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "no_bill": ("अभी कोई बिल खुला नहीं है। बताइए, क्या चाहिए?", "Abhi koi bill khula nahi hai. Bataiye, kya chahiye?",
                 "There is no open bill yet. What would you like?"),
     "greeting": ("नमस्ते! बताइए, क्या चाहिए?", "Namaste! Bataiye, kya chahiye?", "Hello! What would you like?"),
+    "welcome_back": ("नमस्ते {name} जी, आज क्या दे दूँ?", "Namaste {name} ji, aaj kya de doon?", "Hello {name}, what can I get you today?"),
+    "welcome_new": ("नमस्ते जी, आज क्या दे दूँ?", "Namaste ji, aaj kya de doon?", "Hello, what can I get you today?"),
+    "idle_open": ("और कुछ, या पक्का कर दूँ?", "Aur kuch, ya pakka kar doon?", "Anything else, or shall I confirm?"),
+    "idle": ("मैं सुन रही हूँ, जो चाहिए बता दीजिए।", "Main sun rahi hoon, jo chahiye bata dijiye.", "I'm listening, just tell me what you need."),
+    "goodbye": ("अच्छा जी, फिर मिलते हैं। नमस्ते!", "Achha ji, phir milte hain. Namaste!", "Alright, see you soon. Goodbye!"),
+    "time_up": ("आज की बातचीत का समय पूरा हो गया। फिर मिलते हैं, नमस्ते!", "Aaj ki baatcheet ka samay poora ho gaya. Phir milte hain, namaste!",
+                "We are out of time for this call. See you soon, goodbye!"),
     "other": ("माफ़ कीजिए, समझ नहीं आया। सामान का नाम और गिनती बताइए।", "Maaf kijiye, samajh nahi aaya. Saamaan ka naam aur ginti bataiye.",
               "Sorry, I didn't get that. Please tell me the item and how many."),
     "other_open": ("बिल अभी खुला है, कुल {total}। कुछ बदलना है या पक्का कर दूँ?", "Bill abhi khula hai, kul {total}. Kuch badalna hai ya pakka kar doon?",
@@ -158,6 +178,7 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "error": ("माफ़ कीजिए, अभी दिक्कत आ रही है। एक बार फिर बोलिए।", "Maaf kijiye, abhi dikkat aa rahi hai. Ek baar phir boliye.",
               "Sorry, something went wrong. Please say that again."),
 }
+LATE = {"hi": "बस एक मिनट, देख रही हूँ।", "en": "Just a moment, I'm checking."}  # Voqalize says this when a turn is slow
 MAX_SPOKEN_NOTES = 3  # the spoken reply stays short; the caption always has everything
 
 

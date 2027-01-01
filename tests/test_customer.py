@@ -32,6 +32,13 @@ def test_find_by_name_typo_and_phone():
     assert cs.find_customer("9999999999") == {"found": False}
 
 
+def test_get_customer_by_id():
+    card = cs.get_customer(1)
+    assert (card["name"], card["spoken_hi"]) == ("Rohan Sharma", "रोहन")
+    assert cs.get_customer(0)["name"] == "Walk-in" and cs.get_customer(0) == cs.get_customer(0)
+    assert cs.get_customer(999) == {"found": False}
+
+
 def test_create_customer_and_no_duplicate_phone():
     new = cs.create_customer("Meena", "98400 44444")
     assert new["created"] and new["customer_id"]

@@ -60,7 +60,11 @@ The voice mode will not use the LLM tool loop above. `agent/engine.py` takes one
 2. The engine picks products, swaps what is out of stock, and makes, changes and confirms bills in code, through the MCP servers. Measures are rounded up to whole packs (half a kilo of sugar is one 1 kg pack), and the agent says so.
 3. `agent/phrases.py` holds every reply as a template: Hindi in Devanagari with numbers as words to speak, and Hinglish or English with digits for the screen.
 
-Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left. The voice connection, API and web page are not built yet.
+Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left. The API and web page are not built yet.
+
+### Voice (in progress)
+
+`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. To talk to it before the web page exists, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
 
 ## MCP tools
 
@@ -82,6 +86,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 **customer_memory**
 - `find_customer`: by phone (last digits ok) or fuzzy name.
+- `get_customer`: one customer by id, with the name the Hindi voice says.
 - `create_customer`: add a walk-in (dedupes on phone).
 - `get_purchase_history`: recent visits, usual items, weekly pattern.
 - `get_last_purchased`: resolve "woh wala X jo pichli baar liya tha".
@@ -144,6 +149,7 @@ Click **Reset demo data** in the sidebar to start over.
 | Groq API (free tier) | hosts the open-weight models below | free tier, no paid usage |
 | `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, `openai/gpt-oss-120b` | primary LLMs, rotated on rate limits | open-weight (gpt-oss: Apache 2.0; Qwen: see model card) |
 | Gemini API (free tier), `gemma-4-31b-it` | fallback LLM | Gemma Terms of Use |
+| Voqalize (`voqalize-agent-sdk`) | speech in and out for the voice agent | see vendor terms |
 | `openai` Python client | used only as an OpenAI-compatible client for the endpoints above | Apache 2.0 |
 | SQLite | database | public domain |
 | rapidfuzz | fuzzy Hinglish product matching | MIT |

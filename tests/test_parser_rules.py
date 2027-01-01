@@ -86,7 +86,7 @@ def test_changes_to_an_open_bill(text, items):
 
 @pytest.mark.parametrize("text", ["haan", "ha", "ok", "theek hai", "confirm", "kar do", "chalega", "pakka", "yes", "done",
                                   "हाँ", "हां", "ठीक है", "कर दो", "चलेगा", "पक्का", "haan bhaiya, kar do", "haan, confirm kar do",
-                                  "हाँ जी कर दो", "bas ji theek hai"])
+                                  "हाँ जी कर दो", "bas ji theek hai", "didi, haan kar do", "हाँ दीदी, कर दो", "theek hai behenji", "बहनजी हाँ"])
 def test_pure_confirm(text):
     assert P.quick_parse(text).intent == "confirm"
 
@@ -105,6 +105,12 @@ def test_not_a_confirm(text):
 @pytest.mark.parametrize("text", ["nahi", "confirm mat karo", "haan mat karo", "नहीं", "bas", "bhaiya ji"])
 def test_a_no_or_filler_never_confirms_or_cancels(text):
     assert P.quick_parse(text).intent == "other"
+
+
+@pytest.mark.parametrize("text", ["didi do maggi dena", "दीदी दो मैगी देना", "behenji, do maggi dena", "बहनजी, दो मैगी देना"])
+def test_didi_is_filler_like_bhaiya(text):
+    turn = P.rule_parse(text)
+    assert [(i.say, i.qty, i.action) for i in turn.items] == [("maggi", 2, "add")] and turn.lang == "hi"
 
 
 @pytest.mark.parametrize("text,topic", [

@@ -101,7 +101,8 @@ UNITS = {norm(w): u for u, words in {
     "ml": "ml एमएल", "dozen": "dozen dozens darjan darzan दर्जन",
 }.items() for w in words.split()}
 
-FILLER = _words("bhaiya bhaiyya bhai ji please bas acha accha na hi to toh भैया भाई जी बस प्लीज़ अच्छा ना ही तो")
+FILLER = _words("bhaiya bhaiyya bhai didi behenji bahenji behanji ji please bas acha accha na hi to toh "
+                "भैया भाई दीदी बहनजी बहन जी बस प्लीज़ अच्छा ना ही तो")
 CONFIRM = _phrases("haan,ha,han,haa,ok,okay,theek hai,thik hai,theek,confirm,kar do,kardo,kar dijiye,kar dena,chalega,pakka,yes,"
                    "done,हाँ,हा,ओके,ठीक है,ठीक,कन्फर्म,कर दो,कर दीजिए,कर देना,चलेगा,पक्का,यस,डन")
 CANCEL = _phrases("cancel,rehne do,rahne do,sab hata do,nahi chahiye,nahin chahiye,kuch nahi chahiye,chhodo,chhod do,"
@@ -138,7 +139,7 @@ STORE = [(topic, _phrases(p)) for topic, p in [
 ]]
 ENGLISH = _words("i we want need please give me get the and add remove take can could have would like my what how is are make it "
                  "last time some of two three four five six ten yes no cancel order hello same usual only who when")
-HINGLISH = (_words("bhaiya bhai ji haan nahi aur hai hain wala wali woh do teen char chaar paanch ek dena chahiye hata nikal kar de "
+HINGLISH = (_words("bhaiya bhai didi behenji bahenji behanji ji haan nahi aur hai hain wala wali woh do teen char chaar paanch ek dena chahiye hata nikal kar de "
                    "ka ki ke ko kya pichli baar liya tha mujhe aadha kilo darjan kitna kitni aaj doodh ande cheeni chawal sabun biskut"))
 
 # Devanagari item words -> how `say` spells them. Other words are transliterated letter by letter.

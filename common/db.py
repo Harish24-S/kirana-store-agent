@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     phone TEXT,
-    notes TEXT
+    notes TEXT,
+    spoken_hi TEXT               -- first name in Devanagari, for the Hindi voice
 );
 CREATE TABLE IF NOT EXISTS bills (
     id INTEGER PRIMARY KEY,
@@ -122,6 +123,7 @@ ADDED_COLUMNS = [  # columns that databases made by older versions lack
     ("reorder_drafts", "status", "TEXT NOT NULL DEFAULT 'draft'"),
     ("products", "aliases_hi", "TEXT"),
     ("products", "spoken_hi", "TEXT"),
+    ("customers", "spoken_hi", "TEXT"),
 ]
 
 

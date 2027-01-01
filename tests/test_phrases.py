@@ -5,14 +5,15 @@ import string
 import pytest
 
 from agent import phrases as ph
-from agent.phrases import N, P, Heard, Rs, compose, number_words
+from agent.phrases import N, Name, P, Heard, Rs, compose, number_words
 
 NOT_SPOKEN = re.compile(r"[0-9\u0966-\u096f₹()\[\]{}\U0001f000-\U0001ffff\u2600-\u27bf]")
 LATIN = re.compile("[A-Za-z]")
 DEVANAGARI = re.compile("[\u0900-\u097f]")
 AMUL = {"name": "Amul Taaza Milk 500ml", "spoken_hi": "अमूल दूध"}
 MOTHER = {"name": "Mother Dairy Toned Milk 500ml", "spoken_hi": "मदर डेयरी दूध"}
-VALUES = {"a": P(AMUL), "b": P(MOTHER), "n": N(5), "size": N(500, "ml"), "total": Rs(1285)}
+VALUES = {"a": P(AMUL), "b": P(MOTHER), "n": N(5), "size": N(500, "ml"), "total": Rs(1285),
+          "name": Name({"name": "Rohan Sharma", "spoken_hi": "रोहन"})}
 
 
 def values_for(template):
@@ -86,6 +87,13 @@ def test_voice_is_at_most_two_sentences_and_the_caption_has_everything():
 ])
 def test_numbers(n, deva, roman, en):
     assert (number_words(n), number_words(n, "roman"), number_words(n, "en")) == (deva, roman, en)
+
+
+def test_the_agent_is_a_woman():
+    """Ananya's voice: no masculine form where she speaks about herself."""
+    for say in every_reply("hi"):
+        assert not re.search(r"(रहा|सकता|करता|गया) हूँ|\b(raha|sakta|karta|gaya) hoon\b", say.voice + say.screen), say
+    assert "रही हूँ" in ph.LATE["hi"]
 
 
 def test_number_tables_have_no_repeats():

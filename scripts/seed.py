@@ -110,12 +110,13 @@ HINDI = {
 }
 
 CUSTOMERS = [
-    (1, "Rohan Sharma", "+91 98100 11111", "Regular. Comes every Sunday morning; always buys Maggi."),
-    (2, "Priya Iyer", "+91 98200 22222", "Regular. Prefers Nandini milk and Marie Gold biscuits."),
-    (3, "Abdul Khan", "+91 98300 33333", "Occasional. Monthly staples (atta, oil, dal)."),
-    (4, "Neha Gupta", "+91 98500 55555", "Regular. Bread, eggs and milk most mornings."),
-    (5, "Vikram Singh", "+91 98600 66666", "Weekly regular. Comes on the same weekday for milk, bread and eggs."),
-    (6, "Anjali Mehta", "+91 98700 77777", "Occasional. Snacks and tea."),
+    # id, name, phone, notes, first name as the Hindi voice says it
+    (1, "Rohan Sharma", "+91 98100 11111", "Regular. Comes every Sunday morning; always buys Maggi.", "रोहन"),
+    (2, "Priya Iyer", "+91 98200 22222", "Regular. Prefers Nandini milk and Marie Gold biscuits.", "प्रिया"),
+    (3, "Abdul Khan", "+91 98300 33333", "Occasional. Monthly staples (atta, oil, dal).", "अब्दुल"),
+    (4, "Neha Gupta", "+91 98500 55555", "Regular. Bread, eggs and milk most mornings.", "नेहा"),
+    (5, "Vikram Singh", "+91 98600 66666", "Weekly regular. Comes on the same weekday for milk, bread and eggs.", "विक्रम"),
+    (6, "Anjali Mehta", "+91 98700 77777", "Occasional. Snacks and tea.", "अंजलि"),
 ]
 
 # Walk-in sales history: how often each product shows up on a bill line (others weight 1).
@@ -215,7 +216,7 @@ def seed(reset: bool = False) -> None:
         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         [(*p, *HINDI[p[0]]) for p in PRODUCTS],
     )
-    conn.executemany("INSERT INTO customers VALUES (?,?,?,?)", CUSTOMERS)
+    conn.executemany("INSERT INTO customers (id, name, phone, notes, spoken_hi) VALUES (?,?,?,?,?)", CUSTOMERS)
 
     products = {r["name"]: r for r in conn.execute("SELECT id, name, price FROM products")}
     for cust_id, when, lines in history(datetime.now()):
