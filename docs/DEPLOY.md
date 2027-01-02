@@ -2,6 +2,24 @@
 
 One process serves the page, the API and the voice brain. Build and start it with `make run`.
 
+## Render, free plan
+
+1. New > Web Service, this repository, branch `main`. Render finds the `Dockerfile`.
+2. Language Docker, region Singapore, instance type Free. Under Advanced, health check path `/healthz`.
+3. Add only these environment variables. Everything else has a default in the `Dockerfile`.
+
+| Variable | Value |
+|---|---|
+| `VOQALIZE_AGENT_ID`, `VOQALIZE_AGENT_SECRET`, `VOQALIZE_CORTEX_URL` | from the `kirana-live` agent, never the one a laptop uses: two brains on one agent answer each other's calls |
+| `OPENAI_API_KEY` | the Groq key |
+| `FALLBACK_API_KEY` | the Gemini key, optional |
+| `DEMO_KEY` | your own long text, for the reset in the gear menu |
+
+4. When it is live: `uv run python scripts/live_check.py https://your-app.onrender.com`.
+
+Measured at the free plan's size (512 MB, 0.1 CPU) without a call: 47 s to start, 260 MB in use, the demo order in about 1 s.
+The service sleeps after 15 minutes without visitors and then needs about a minute, so open the link a little early. Every start brings fresh demo data.
+
 ## Settings
 
 Copy `.env.example` and change these. Keys go into the host's own settings, never into the repository.
