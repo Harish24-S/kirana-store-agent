@@ -38,10 +38,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import listening  # noqa: E402
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
-from agent.parser import (Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, offer_answer, romanise, says_confirm,  # noqa: E402
+from agent.parser import (Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, declines, offer_answer, romanise, says_confirm,  # noqa: E402
                           spoken_word, without_chatter)
 from agent.phrases import Called, Heard, Kinds, N, Name, Names, P, Rs, Say, Wali, Words, compose, short_name  # noqa: E402
-from agent.shop_words import DESCRIBING, KINDS, NEEDS, find_absent, last_kind  # noqa: E402
+from agent.shop_words import DESCRIBING, KINDS, NEEDS, find_absent, find_rival, last_kind  # noqa: E402
 from common.text import norm  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -581,7 +581,7 @@ class StoreEngine:
             had_bill = s.bill is not None or (redo and bool(before["qtys"]))
             await self._cancel(s, emit)
             s.refused, s.this = set(), None
-            emit(compose(s.language, [], "cancelled" if had_bill else "no_bill"))
+            emit(compose(s.language, [], "cancelled" if had_bill else "as_you_like" if declines(text) else "no_bill"))
         elif turn.intent == "ask" and items:
             await self._ask(s, items, emit)
         elif turn.intent == "price":  # "iska daam kya hai"
@@ -617,6 +617,8 @@ class StoreEngine:
             emit(compose(s.language, [], "store_soon"))
         elif s.bill:
             emit(compose(s.language, [], ("other_open", {"total": Rs(s.bill["total"])})))
+        elif declines(text):  # "aur kuch chahiye?" - "nahi"
+            emit(compose(s.language, [], "as_you_like"))
         else:
             emit(compose(s.language, [], "greeting" if turn.intent == "greeting" else "other"))
 
@@ -1283,7 +1285,7 @@ class StoreEngine:
             if item.action == "remove":
                 return {"product_id": None}
 
-        if want["brand_known"] and kind:  # "amul biscuit" sounds like "kaju biscuit", but nobody misheard it
+        if kind and (want["brand_known"] or want["rival"]):  # "amul biscuit" sounds like "kaju biscuit", but nobody misheard it
             near = None
         if not best and not (near and not want["absent"]):
             sure = want["absent"] and not (want["kind"] and want["kind_last"])  # "surf excel sabun" is about soap
@@ -1362,9 +1364,10 @@ class StoreEngine:
             typed = norm(" ".join(heard[at:to])) if any(c > "\u08ff" for c in "".join(heard[at:to])) and not any("a" <= c <= "z" for c in "".join(heard[at:to])) else hindi
             return sort, name, Heard(" ".join(roman), " ".join([*(heard[i] for i in keep if i < at), typed, *(heard[i] for i in keep if i >= to)]))
 
-        close = None if absent or kind else find_absent(words, heard, close=True)
+        rival = None if absent else find_rival(words, heard)
+        close = None if absent or kind or rival else find_absent(words, heard, close=True)
         return {"say": pair(keep)[0], "hindi": pair(keep)[1], "named": {words[i] for i in named} | {norm(heard[i]) for i in named},
-                "kind": kind[2] if kind else None, "kind_last": bool(kind) and (not absent or kind[1] > absent[0]), "brand": brand, "brand_known": brand_known,
+                "kind": kind[2] if kind else rival[2] if rival else None, "rival": rival is not None, "kind_last": bool(kind) and (not absent or kind[1] > absent[0]), "brand": brand, "brand_known": brand_known,
                 "absent": entry(absent) if absent else None, "only_absent": bool(absent) and set(named) <= set(range(absent[0], absent[1])),
                 "close": entry(close) if close else None}
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from agent.parser import (ALL_ITEM_WORDS, ASKING, CHATTER, CONFIRM, DECLINE, GIVE, HAI, HOW_MUCH, NOISE, NOT, ORDINARY, PAV, REMOVE, SET, SHOW_ME,
                           THIS_ONE, TOTAL, UNITS, WAIT, WILL_GET, WITH_THIS, Turn, _has, _left, _number, _phrases, _take, _tokens, _words,
                           quick_parse, romanise, rule_parse, spoken_word)
-from agent.shop_words import ABSENT, find_absent
+from agent.shop_words import ABSENT, RIVAL_OF, find_absent
 
 # With one of these even something that is not sold here gets an answer
 ORDER_WORDS = [*WILL_GET, *_phrases(
@@ -35,6 +35,7 @@ DOING = _words(
     "जा जाओ जाना जाने जाते जाती जाता जाएंगे जाऊँगा जाऊँगी गया गई गए चल चलो चलना चलने चलते चलें चलेंगे चला चली बैठ बैठो बैठना उठ उठो सो सोना सोने खेल खेलना खेलने "
     "देख देखा देखना देखते सुन सुना भेज भेजो भेजना भेजा लिख पढ़ पढ़ाई बुला बुलाओ बुलाना मिल मिला मिलना मिलते मिलेंगे बता बताना पकड़ो पकड़ रख रखो रखा रखना लेकर करके किया किए उसने इसने उन्होंने "
     "लड़का लड़की बच्चा बच्चे बेटे बेटा बेटी मम्मी पापा अंकल आंटी चाचा चाची दादा दादी नाना नानी मैडम सर")
+BRANDS = {w for p in RIVAL_OF for w in p}  # "oreo", "wai wai": not sold here, and still meant for her
 SOMETHING_ELSE = _phrases("kuch aur,something else,कुछ और")
 
 
@@ -87,11 +88,12 @@ def _look(text: str, tokens: list[str], turn: Turn) -> bool | Look:
     counted = any(_number(w) is not None for w in _take(tokens, [*GIVE, *SET, *REMOVE])[0] if w not in ("a", "an"))
     signal = ordered or counted or any(_has(tokens, p) for p in (GIVE, SET, REMOVE, HOW_MUCH, ASKING, SHOW_ME)) or any(w in NOT for w in tokens)
     story = any(w in DOING and w not in phrase for w in words)  # somebody does something
-    grocery = bool(things) and all(
+    brand = bool(things) and all(romanise(w) in BRANDS for w in things)
+    grocery = brand or bool(things) and all(
         romanise(w) in ALL_ITEM_WORDS or w in phrase or ABSENT.get((w,), " ")[0] == "grocery" for w in things)  # "do pepsi", "pepsi dikhao"
     nameable = 1 <= len(things) <= 3 and not story
     return Look(list(dict.fromkeys([*names, *things])), [] if story else names, if_sold=signal or not story,
-                if_not_sold=nameable and (ordered or grocery and (signal or tokens[-1] in HAI)))
+                if_not_sold=nameable and (ordered or grocery and (signal or tokens[-1] in HAI) or brand and len(things) == len(tokens)))
 
 
 DOING_ROMAN = {romanise(w) for w in DOING}

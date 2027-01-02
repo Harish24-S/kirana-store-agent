@@ -40,7 +40,7 @@ from rapidfuzz import fuzz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import llm_budget  # noqa: E402
-from agent.shop_words import DESCRIBING, NEEDS, SPELL, WHAT_IS_THERE, find_absent, last_kind  # noqa: E402
+from agent.shop_words import DESCRIBING, NEEDS, SPELL, WHAT_IS_THERE, find_absent, find_rival, last_kind  # noqa: E402
 from common import db  # noqa: E402,F401  (loads .env)
 from common.text import norm, sound_hi, sounds_like  # noqa: E402
 
@@ -447,7 +447,7 @@ def _nothing_to_ask_a_model(text: str, bill_items: list[str]) -> Turn | None:
             return None
         gone, kind = find_absent(words, heard), last_kind(words, heard)
         named = [w for w in words if w not in DESCRIBING and w not in _ORDINARY_ROMAN]
-        if not (gone and len(named) <= 4 or len(turn.items) == 1 and kind and kind[1] == len(words) and 2 <= len(named) <= 4):
+        if not (gone and len(named) <= 4 or find_rival(words, heard) and len(named) <= 3 or len(turn.items) == 1 and kind and kind[1] == len(words) and 2 <= len(named) <= 4):
             return None
     return turn
 
@@ -613,6 +613,13 @@ def ask_items(text: str) -> list[str]:
 
 DECLINE = _phrases("nahi chahiye,nahin chahiye,nahi,nahin,no,nope,mat do,mat dena,mat karo,mat,rehne do,rahne do,chhodo,chhod do,kuch nahi,"
                    "नहीं चाहिए,नहीं,मत दो,मत देना,मत करो,मत,रहने दो,छोड़ो,छोड़ दो,कुछ नहीं")
+
+
+def declines(text: str) -> bool:
+    """"nahi", "nahi rehne do", "no thanks": a plain no, and nothing else."""
+    return _only(_tokens(text), [*_phrases("kuch nahi chahiye,कुछ नहीं चाहिए"), *DECLINE], [*CHATTER, *THANKS])
+
+
 # These are about the whole bill, also right after an offer. The page's button sends "haan, confirm kar do".
 ABOUT_BILL = _words("confirm confirmed pakka done cancel sab order bill कन्फर्म पक्का डन कैंसल कैंसिल रद्द सब ऑर्डर बिल")
 OFFER_AROUND = _phrases("i ll take,i will take,le lo,lelo,le lunga,le loonga,sure,dono,both,packet,packets,pack,pouch,"

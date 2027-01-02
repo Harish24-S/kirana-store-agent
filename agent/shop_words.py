@@ -29,6 +29,19 @@ KINDS = {  # category in the database -> its general words, never a brand. The o
 }
 KIND_OF = {p: kind for kind, words in KINDS.items() for p in _list(words)}
 
+# Brands we do not have, of a kind we do. Alone they are enough: "oreo hai kya" gets the biscuits we have.
+RIVALS = {
+    "biscuit": "oreo, monaco, hide and seek, hide seek, hide, seek, krackjack, crack jack, dark fantasy, jim jam, little hearts, milano, unibic, digestive, mcvities | "
+               "ओरियो, मोनाको, मोनैको, हाइड एंड सीक, हाइड, सीक, क्रैकजैक, डार्क फैंटेसी, जिम जैम, लिटिल हार्ट्स, मिलानो, यूनिबिक, डाइजेस्टिव",
+    "noodles": "wai wai, waiwai, chings, ching, knorr | वाई वाई, वाय वाय, चिंग्स, नॉर",
+    "snacks": "bingo, pringles, doritos, cheetos, balaji, bikaji, mad angles, too yumm | बिंगो, प्रिंगल्स, डोरिटोस, चीटोस, बालाजी, बीकाजी, मैड एंगल्स",
+    "soap": "dove, pears, santoor, cinthol, hamam, margo, medimix, rin, liril, savlon, mysore sandal | डव, पियर्स, संतूर, सिंथोल, हमाम, मार्गो, मेडिमिक्स, रिन, लिरिल, सैवलॉन, मैसूर सैंडल",
+    "tea": "taj mahal, tajmahal, wagh bakri, tetley, lipton | ताज महल, ताजमहल, वाघ बकरी, टेटली, लिप्टन",
+    "atta": "annapurna, rajdhani | अन्नपूर्णा, राजधानी",
+    "oil": "sundrop, emami | सनड्रॉप, इमामी",
+}
+RIVAL_OF = {p: kind for kind, words in RIVALS.items() for p in _list(words)}
+
 # Around a product's name and never a brand: "accha biscuit", "chhota packet", "bachchon ke liye biscuit"
 DESCRIBING = {w for p in _list(
     "accha, acha, achha, achhe, acche, acchi, achhi, badhiya, best, good, nice, sasta, sasti, saste, mehnga, mehngi, mahanga, chhota, chhoti, chhote, chota, choti, chote, "
@@ -92,7 +105,7 @@ NEVER = [  # a kirana shop never has it
     "iphone, i phone, apple phone | आईफोन, आईफ़ोन, आई फोन", "phone, mobile, smartphone, mobile phone | फोन, मोबाइल, मोबाइल फोन, स्मार्टफोन", "laptop, computer | लैपटॉप, कंप्यूटर",
     "tv, television | टीवी", "fridge, ac, cooler, washing machine | फ्रिज, एसी, कूलर, वॉशिंग मशीन", "camera | कैमरा", "sofa, bed, kursi, table | सोफा, बेड, कुर्सी",
     "pizza, pizzas | पिज़्ज़ा, पिज्जा, पीज़ा, पिज़ा", "burger | बर्गर", "biryani, biriyani | बिरयानी", "momo, momos | मोमो, मोमोज", "samosa, samose | समोसा, समोसे", "dosa, idli | डोसा, इडली",
-    "chicken, mutton, machhli, machli, fish | चिकन, मटन, मछली", "haathi, hathi, elephant | हाथी", "ghoda, horse | घोड़ा", "gaay, bhains, cow | गाय, भैंस", "sher, lion, tiger | शेर",
+    "sona, gold, sona chandi, chaandi, chandi, silver | सोना, गोल्ड, सोना चाँदी, चाँदी", "chicken, mutton, machhli, machli, fish | चिकन, मटन, मछली", "haathi, hathi, elephant | हाथी", "ghoda, horse | घोड़ा", "gaay, bhains, cow | गाय, भैंस", "sher, lion, tiger | शेर",
     "kutta, dog, billi, cat | कुत्ता, बिल्ली", "car, gaadi, gadi, truck | कार, गाड़ी, ट्रक", "bike, scooter, cycle | बाइक, स्कूटर, साइकिल", "hawai jahaz, aeroplane, plane, helicopter | हवाई जहाज, हेलीकॉप्टर",
     "petrol, diesel | पेट्रोल, डीज़ल", "shirt, jeans, saree, sari, kapda, kapde | शर्ट, जींस, साड़ी, कपड़ा, कपड़े", "joota, joote, jute, shoes, chappal | जूता, जूते, चप्पल",
     "train ticket, movie ticket, ticket | ट्रेन टिकट, टिकट", "chaand, moon | चाँद", "makaan, house, flat | मकान", "dulha, dulhan, girlfriend, boyfriend | दूल्हा, दुल्हन, गर्लफ्रेंड, बॉयफ्रेंड",
@@ -147,6 +160,16 @@ def last_kind(words: list[str], heard: list[str]) -> tuple[int, int, str] | None
     return None
 
 
+def find_rival(words: list[str], heard: list[str]) -> tuple[int, int, str] | None:
+    """A brand we do not have: (from, to, the category it belongs to)."""
+    for n in range(3, 0, -1):
+        for i in range(len(words) - n + 1):
+            for p in (tuple(words[i : i + n]), tuple(norm(" ".join(heard[i : i + n])).split())):
+                if p in RIVAL_OF:
+                    return i, i + n, RIVAL_OF[p]
+    return None
+
+
 # One word of Devanagari and one of Roman for the same thing: then captions spell it the usual way
 for _entry in (*PRIVATE, *GROCERIES, *NEVER):
     _roman, _hindi = (_list(x) for x in _entry.split("|"))
@@ -154,6 +177,13 @@ for _entry in (*PRIVATE, *GROCERIES, *NEVER):
         for _p in _hindi[:1]:
             if len(_p) == 1:
                 SPELL.setdefault(_p[0], _roman[0][0])
+
+
+for _hindi, _roman in zip("डार्क फैंटेसी जिम जैम लिटिल हार्ट्स मिलानो यूनिबिक डाइजेस्टिव डोरिटोस चीटोस बीकाजी मैड एंगल्स मेडिमिक्स लिरिल सैवलॉन मैसूर सैंडल टेटली लिप्टन "
+                          "अन्नपूर्णा राजधानी सनड्रॉप इमामी".split(),
+                          "dark fantasy jim jam little hearts milano unibic digestive doritos cheetos bikaji mad angles medimix liril savlon mysore sandal tetley lipton "
+                          "annapurna rajdhani sundrop emami".split(), strict=True):
+    SPELL.setdefault(norm(_hindi), _roman)
 
 
 # ---------- "what do you have?" and needs ----------
