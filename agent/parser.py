@@ -36,6 +36,7 @@ from typing import Literal
 
 import openai
 from pydantic import BaseModel, Field, field_validator
+from rapidfuzz import fuzz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import llm_budget  # noqa: E402
@@ -179,10 +180,10 @@ MISHEARD = _words("महंगी महँगी मेहंगी मेह�
 NOISE = _words("mujhe mujhko humein hume mereko ko ka ki ke wala wali wale woh wo vo jo liya li lia tha thi the hai hain bhi aur "
                "mera mere main mai hamara hamari apna apni yeh ye yah lete "
                "zara kya ek-dam packet packets pack pouch piece pieces pcs of some i we from in it my bill me lena leta leti hoon hu "
-               "kal aaj par lekin wahan se phir "
+               "kal aaj par lekin wahan se phir ya "
                "मुझे हमें क्या को का की के वाला वाली वाले वो वह जो लिया ली था थी है हैं भी और ज़रा पैकेट पैक पाउच पीस लेना लेता लेती हूँ "
                "मेरा मेरी मेरे मैं हमारा हमारी अपना अपनी यह ये लेते हूं "
-               "बिल में से फिर पर लेकिन") | FILLER
+               "बिल में से फिर पर लेकिन या") | FILLER  # "या" is also what is left of "भैया" when its start is cut off
 MORE = _phrases("more,another,extra,bhi,aur,मोर,भी,और")
 QUESTION = _words("kya kitna kitne kitni kab kahan kaun kyun price rate daam what how when where who "
                   "क्या कितना कितने कितनी कब कहाँ कौन क्यों दाम रेट")
@@ -357,8 +358,13 @@ def _tokens(text: str) -> list[str]:
         if m and (not m[2] or m[2] in UNITS):
             out += [m[1].replace("xpointx", "."), *([m[2]] if m[2] else [])]
         else:
-            out.append(w.replace("xpointx", ""))
+            out.append("भैया" if _is_bhaiya(w) else w.replace("xpointx", ""))
     return out
+
+
+def _is_bhaiya(word: str) -> bool:
+    """The recogniser also writes "भैरया"."""
+    return word[0] == "भ" and fuzz.ratio(word, "भैया") >= 75
 
 
 def _number(word: str) -> float | None:

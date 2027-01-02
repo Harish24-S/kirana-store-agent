@@ -14,6 +14,13 @@
 .menu { position: absolute; z-index: 20; top: 54px; right: 0; width: 272px; padding: 8px; border-radius: 20px; background: var(--paper); color: var(--ink); box-shadow: var(--lift), 0 0 0 1px var(--line); }
 .menu > button { width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 13px; font-size: 18px; font-weight: 520; }
 .menu > button:hover { background: var(--rice); }
+.menu .mics { margin: 4px 0; padding: 4px 0; border-block: 1px solid var(--line); }
+.mics button { position: relative; width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 13px; font-size: 16px; text-align: left; }
+.mics button:hover { background: var(--rice); }
+.mics svg, .mics i { flex: none; width: 20px; }
+.mics span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mics .loud { flex: 0 0 48px; height: 8px; border-radius: 4px; background: var(--line); }
+.mics .loud b { display: block; height: 100%; border-radius: 4px; background: var(--marigold); transform-origin: left; transform: scaleX(0); }
 .menu kbd { margin-left: auto; font: inherit; font-size: 16px; color: var(--muted); }
 .menu .lang { display: none; margin-bottom: 6px; }
 .menu .lang button { flex: 1; }

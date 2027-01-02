@@ -16,7 +16,7 @@ export function Talk({ shop, mic }: { shop: Shop; mic: Mic }) {
 
   const name = customer?.id ? firstName(customer.name) : "Customer";
   const at = captions.findLastIndex((c) => c.who === "customer");
-  const said = captions[at]?.text;
+  const said = state.voice.hearing || captions[at]?.text;
   const answer = captions.slice(at + 1).findLast((c) => c.who === "agent")?.text;
   const reply = problem || state.serverDown || !answer ? "" : state.replyStale ? (bill ? t.changed(rupees(bill.total)) : t.cancelled) : answer;
   const script = state.lang === "hi" ? "hi-Latn" : "en";
@@ -28,12 +28,12 @@ export function Talk({ shop, mic }: { shop: Shop; mic: Mic }) {
       <div className="lines">
         {said && (
           <div className="before">
-            <p className="from-customer" lang={script} title={said}>{said}</p>
+            <p className="from-customer" lang={/[\u0900-\u097f]/.test(said) ? "hi" : script} title={said}>{said}</p>
             {captions.length > 2 && <button onClick={() => setAll(true)}>See all</button>}
           </div>
         )}
         <div aria-live="polite">
-          {reply && <motion.p key={reply} className={reply.length > 90 ? "reply long" : reply.length < 46 ? "reply short" : "reply"} lang={script} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>{reply}</motion.p>}
+          {reply && <motion.p key={reply} className={reply.length > 90 ? "reply long" : reply.length < 46 ? "reply short" : "reply"} lang={script} initial={{ opacity: 0, y: 8 }} animate={{ opacity: state.voice.cut ? 0.5 : 1, y: 0 }} transition={{ duration: state.voice.cut ? 0.08 : 0.22 }}>{reply}</motion.p>}
         </div>
         {state.serverDown ? (
           <p className="reply" role="status">{t.waking}</p>

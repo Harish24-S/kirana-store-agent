@@ -1,7 +1,8 @@
 import { Pack } from "./Pack";
+import type { Customer } from "../state/types";
 import type { Shop } from "../state/useShop";
 import { lookOf } from "../goods";
-import { firstName, words } from "../words";
+import { firstName, NOTES, words } from "../words";
 import { Avatar } from "./Avatar";
 import { Garland } from "./Garland";
 import "./Picker.css";
@@ -18,8 +19,8 @@ const Display = () => (
 );
 
 /** The shop door: what this is, and who is here. One tap starts. */
-export function Picker({ shop }: { shop: Shop }) {
-  const { state, choose } = shop;
+export function Picker({ shop, choose }: { shop: Shop; choose: (c: Customer) => void }) {
+  const { state } = shop;
   const t = words(state.lang);
   const kind = (label: string) => state.products.find((p) => p.label === label)?.category ?? "";
   return (
@@ -33,6 +34,7 @@ export function Picker({ shop }: { shop: Shop }) {
       <section className="who">
         <h3>Who's at the counter?</h3>
         {state.problem && <p className="wrong" role="alert">{state.problem.message}</p>}
+        {!state.problem && state.voice.note && <p className="wrong" role="alert">{NOTES[state.voice.note]}</p>}
         <ul>
           {state.customers.map((c) => (
             <li key={c.id}>

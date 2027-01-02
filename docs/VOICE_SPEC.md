@@ -30,11 +30,13 @@ view_changed {view: counter|store}
 store_card {kind, title, rows[]}
 caption {who: agent|customer, text}
 tool_called {server, tool, ms, ok}
+too_noisy {} (only in a call: 2 replies cut off by noise or 3 ignored sentences within a minute)
 Bill = {bill_id, status, customer_name, total, lines[{product_id, name, qty, unit_price, line_total, tag: null|usual|last_time|substitute, note}]}
 Each action must be safe to apply twice.
 
 PAGE EVENTS (page -> brain)
 qty_set {bill_id, product_id, qty} (a product that is not on the bill is added; bill_id 0 = the open bill or a new one), item_removed {bill_id, product_id}, bill_cancelled {bill_id}
+typed {text} (only in a call, right before sendText with the same text: a typed sentence is never taken for chatter, and a typed "haan" may confirm)
 Confirm is NOT an event. The Confirm button sends the text "haan, confirm kar do" as a user turn, because a brain may only speak in reply to a turn.
 
 DEMO THAT MUST NEVER BREAK

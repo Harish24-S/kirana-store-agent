@@ -1,6 +1,7 @@
 // Every screen at the three sizes, to be looked at by a person: npm run shots, then open e2e/shots/.
 import { expect, type Page, test } from "@playwright/test";
 import { DEMO, mockApi, recorded, say, start } from "./mock";
+import { callStarts, hum, mockVoice, plays, tell } from "./voice";
 
 const SIZES = [[1440, 900], [1280, 720], [390, 844]] as const;
 /** The lines have printed and the highlights are gone. */
@@ -106,6 +107,88 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await say(page, "nine things");
     await page.getByRole("button", { name: "Confirm ₹395" }).click();
     await settled(page);
+  },
+  "v1-connecting": async (page) => {
+    await mockVoice(page, { start: { body: {}, wait: 20_000 } });
+    await page.goto("/");
+    await page.waitForFunction(() => "call" in window);
+    await page.getByRole("button", { name: "Rohan Sharma" }).click();
+    await page.locator(".mic.connecting").waitFor();
+    await page.getByText("Namaste Rohan ji").waitFor();
+  },
+  "v2-listening": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await tell(page, "customerStarted");
+    await tell(page, "transcript", "भैया दो मैगी एक दूध और वो वाला", false);
+    await hum(page, "customer", 0.2);
+    await page.waitForTimeout(700);
+  },
+  "v3-speaking": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "agentStarted");
+    await hum(page, "agent", 0.5);
+    await settled(page);
+    await page.waitForTimeout(400);
+  },
+  "v4-interrupted": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "agentStarted");
+    await settled(page);
+    await tell(page, "customerStarted");
+    await tell(page, "interrupted");
+    await tell(page, "transcript", "नहीं तीन मैगी", false);
+    await hum(page, "customer", 0.3);
+    await page.waitForTimeout(400);
+  },
+  "v5-muted": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await page.getByRole("button", { name: "Listening" }).click();
+    await page.locator(".mic.muted").waitFor();
+  },
+  "v6-noisy": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "command", "too_noisy", {});
+    await page.getByRole("button", { name: "Use the button" }).waitFor();
+    await settled(page);
+  },
+  "v7-hold": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "command", "too_noisy", {});
+    await page.getByRole("button", { name: "Use the button" }).click();
+    await page.getByText("Keep listening").waitFor();
+    await settled(page);
+  },
+  "v8-busy": async (page) => {
+    await mockVoice(page, { start: { status: 409, body: { error: "busy", message: "x" } } });
+    await page.goto("/");
+    await page.waitForFunction(() => "call" in window);
+    await page.getByRole("button", { name: "Rohan Sharma" }).click();
+    await page.getByText("Voice is in use right now").waitFor();
+  },
+  "v9-settings": async (page) => {
+    await mockVoice(page);
+    await callStarts(page);
+    await hum(page, "customer", 0.15);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByText("USB Headset").waitFor();
+  },
+  "va-blocked": async (page) => {
+    await mockVoice(page);
+    await page.goto("/");
+    await page.waitForFunction(() => "call" in window);
+    await page.evaluate(() => { (window as any).call.blocked = true; });
+    await page.getByRole("button", { name: "Rohan Sharma" }).click();
+    await page.getByText("The microphone is blocked").waitFor();
   },
   "d-store": async (page) => {
     await mockApi(page);

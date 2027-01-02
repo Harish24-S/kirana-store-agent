@@ -1,8 +1,10 @@
 import { Check, RotateCcw, Settings, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Shop } from "../state/useShop";
 import type { Lang } from "../state/types";
-import { SHOP } from "../words";
+import type { Voice } from "../voice/useVoice";
+import { HOLD, SHOP } from "../words";
+import { Microphones } from "./Microphones";
 import { ResetDialog } from "./ResetDialog";
 import "./TopBar.css";
 
@@ -22,7 +24,11 @@ const Mark = () => (
   </svg>
 );
 
-export function TopBar({ shop }: { shop: Shop }) {
+const Switch = ({ on, set, children }: { on: boolean; set: (on: boolean) => void; children: ReactNode }) => (
+  <button role="switch" aria-checked={on} onClick={() => set(!on)}>{on ? <Check size={20} aria-hidden /> : <Square size={20} aria-hidden />} {children}</button>
+);
+
+export function TopBar({ shop, voice }: { shop: Shop; voice: Voice }) {
   const { state, dispatch, setLang } = shop;
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -54,9 +60,14 @@ export function TopBar({ shop }: { shop: Shop }) {
         {open && (
           <div className="menu">
             <Language lang={state.lang} set={setLang} />
-            <button role="switch" aria-checked={state.showCalls} onClick={() => dispatch({ page: "calls", show: !state.showCalls })}>
-              {state.showCalls ? <Check size={20} aria-hidden /> : <Square size={20} aria-hidden />} Show MCP calls <kbd>M</kbd>
-            </button>
+            {state.voice.available && (
+              <>
+                <Switch on={voice.prefs.holdToTalk} set={(holdToTalk) => voice.change({ holdToTalk })}>{HOLD}</Switch>
+                <Switch on={voice.prefs.sounds} set={(sounds) => voice.change({ sounds })}>Sounds</Switch>
+                {state.voice.on && state.mic !== "connecting" && <Microphones voice={voice} />}
+              </>
+            )}
+            <Switch on={state.showCalls} set={(show) => dispatch({ page: "calls", show })}>Show MCP calls <kbd>M</kbd></Switch>
             <button onClick={() => { setOpen(false); setAsking(true); }}><RotateCcw size={20} aria-hidden /> Reset demo</button>
           </div>
         )}

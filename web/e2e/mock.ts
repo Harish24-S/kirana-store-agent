@@ -9,6 +9,10 @@ export interface Mock {
   /** Answers every tap. */
   tap: (body: { event: string; payload: { qty?: number } }) => Reply;
   down: boolean;
+  /** Voqalize is connected. What a call needs in the page: voice.ts. */
+  voice: boolean;
+  /** Answers /api/voice/start. */
+  start: Reply;
   seen: { path: string; body: any }[];
 }
 export { recorded };
@@ -18,6 +22,8 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
     turns: [{ body: recorded.order }, { body: recorded.confirm }],
     tap: () => ({ body: recorded.tap }),
     down: false,
+    voice: false,
+    start: { body: {} },
     seen: [],
     ...change,
   };
@@ -32,8 +38,9 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
     mock.seen.push({ path, body });
     if (mock.down) return answer(route, "down");
     if (path === "/healthz") return answer(route, { body: { ok: true, voice: "off" } });
-    if (path === "/api/bootstrap") return answer(route, { body: recorded.bootstrap });
+    if (path === "/api/bootstrap") return answer(route, { body: { ...recorded.bootstrap, voice: mock.voice } });
     if (path === "/api/session") return answer(route, { body: recorded.session });
+    if (path === "/api/voice/start") return answer(route, mock.start);
     if (path === "/api/turn") return answer(route, mock.turns.shift() ?? { body: recorded.order });
     if (path === "/api/tap") return answer(route, mock.tap(body));
     if (path === "/api/reset") {

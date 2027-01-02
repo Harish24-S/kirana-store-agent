@@ -10,6 +10,8 @@ serves one call:
 - A sentence that is not meant for her (engine.meant_for_her) is ignored: no speech, no caption, no change. Such a turn must not
   get Voqalize's line for a slow turn, so that is off and the brain says it itself, only for sentences she answers.
 - Taps on the page (on_rtvi) change the bill silently: a brain cannot speak there.
+- Text typed during a call arrives like a spoken sentence. The page announces it with `typed`, so it is never taken for chatter.
+- Too much noise: the page is told once (too_noisy) and offers a button to hold while talking.
 
 session.init (all optional): session_id = carry on with that CounterSession (voice <-> typing), customer_id (default: Rohan
 Sharma; an unknown id is a walk-in), lang = "hi" | "en".
@@ -19,6 +21,7 @@ import os
 import re
 import sys
 import time
+from collections import deque
 from contextlib import aclosing
 from pathlib import Path
 from typing import Literal
@@ -43,6 +46,7 @@ GOODBYE_AFTER_MS = 60_000  # of silence until she says goodbye and hangs up
 MAX_REMINDERS = 2  # the second one only if noise cut off the first
 LATE_MS = 6_000
 YES_SECONDS = 8  # a spoken "haan" confirms only this long after she asked
+NOISE_SECONDS, NOISE_CUTS, NOISE_IGNORED = 60, 2, 3  # too noisy: so many replies cut off by noise, or sentences ignored, in a minute
 MAX_IGNORED = 2  # sentences in a row that were not for her, until she asks what the customer wants
 PATIENCE_LISTING = 5  # 0 to 10: how long a pause in the middle of a list may be
 PATIENCE_CONFIRM = 3  # after "shall I confirm?" the answer is short
@@ -96,8 +100,12 @@ class ToolCalled(Action, name="tool_called"):
     ok: bool
 
 
+class TooNoisy(Action, name="too_noisy"):
+    """The page offers to hold a button while talking."""
+
+
 ACTIONS = {cls.__voqal_action__: cls for cls in
-           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, ViewChanged, StoreCard, Caption, ToolCalled)}
+           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, ViewChanged, StoreCard, Caption, ToolCalled, TooNoisy)}
 
 
 # ---------- page events (page -> brain) ----------
@@ -117,7 +125,13 @@ class BillCancelled(AppEvent, name="bill_cancelled"):
     bill_id: int
 
 
-EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled)
+class Typed(AppEvent, name="typed"):
+    """Sent right before the same text arrives as a user turn. Only in a call: /api/turn needs no such sign."""
+    text: str
+
+
+EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled)  # the taps, in a call and for /api/tap
+CALL_EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled, Typed)
 
 
 async def apply_tap(engine: StoreEngine, counter: CounterSession, e: AppEvent, copy: bool = False) -> list:
@@ -171,6 +185,8 @@ class KiranaBrain(Brain):
         self.reminders = 0  # how often she has asked her question again in this silence
         self.silent_since: float | None = None
         self.ignored = 0  # sentences in a row that were not meant for her
+        self.noise: deque[tuple[float, str]] = deque()  # (when, "cut" or "ignored") in the last minute
+        self.typed: str | None = None  # what the customer has just typed, until it arrives as a turn
         self.lost: tuple[str, bool] | None = None  # the customer's last sentence, if cut off before she said a word; is it on the page?
         self.last_speech: tuple[int | None, str] = (None, "")  # (speech_id, ending) of what she said last; None = the greeting
         self.may_confirm_at: float | None = None  # when her question "shall I confirm?" had been heard to the end
@@ -267,8 +283,12 @@ class KiranaBrain(Brain):
         now, t0 = time.monotonic(), time.perf_counter()
         last_turn = now - self.started >= MAX_CALL_SECONDS
         text, shown, answered, sentence = msg.text, False, False, 0
+        typed = self.typed is not None and text.strip() == self.typed
+        if typed:
+            self.typed = None
         try:
-            if not await self._meant_for_her(text):
+            if not typed and not await self._meant_for_her(text):
+                self._count_noise(session, text)
                 self._report(TurnStep(kind="parser", name="ignored", duration_ms=round((time.perf_counter() - t0) * 1000)))
                 self.ignored += 1
                 self.silent_since = None  # the shop is not silent
@@ -287,7 +307,7 @@ class KiranaBrain(Brain):
             self.cut, self.reminders, self.silent_since = False, 0, None
             self._tune()
             try:
-                may_confirm = self.may_confirm_at is not None and now - self.may_confirm_at < YES_SECONDS
+                may_confirm = typed or self.may_confirm_at is not None and now - self.may_confirm_at < YES_SECONDS
                 async with aclosing(self._events(text, may_confirm)) as events:
                     async for event in events:
                         if isinstance(event, str):
@@ -324,6 +344,20 @@ class KiranaBrain(Brain):
         except Exception:
             logger.exception("could not tell who a sentence was for; answering it")
             return True
+
+    def _count_noise(self, session, text: str | None = None) -> None:
+        """An ignored sentence, or (text None) a reply that was cut off and no sentence came. Tells the page if it is too much."""
+        turn = quick_parse(text) if text and self.cut else None
+        if turn and turn.intent == "wait":  # "ruko": they stopped her on purpose
+            return
+        now = time.monotonic()
+        self.noise.extend((now, kind) for kind, yes in (("cut", self.cut), ("ignored", bool(text))) if yes)
+        while self.noise and now - self.noise[0][0] > NOISE_SECONDS:
+            self.noise.popleft()
+        kinds = [kind for _, kind in self.noise]
+        if kinds.count("cut") >= NOISE_CUTS or kinds.count("ignored") >= NOISE_IGNORED:
+            self.noise.clear()
+            session.dispatch(TooNoisy())
 
     async def _not_for_her(self, session, text: str, last_turn: bool):
         """Silence, unless the talk cut her off: then her question again, or only "ji, boliye" after "ruko". Without a bill she asks
@@ -371,6 +405,8 @@ class KiranaBrain(Brain):
         now = time.monotonic()
         if self.silent_since is None:
             self.silent_since = now - idle.idle_ms / 1000
+        if self.cut:
+            self._count_noise(session)
         left = GOODBYE_AFTER_MS - round((now - self.silent_since) * 1000)
         if left > 500 and (self.cut or not self.reminders) and self.reminders < MAX_REMINDERS:
             self.cut = False
@@ -430,7 +466,10 @@ class KiranaBrain(Brain):
     # ---------- the page ----------
 
     async def on_rtvi(self, session, msg) -> None:
-        if (tapped := EVENTS.parse(msg)) is None:
+        if (tapped := CALL_EVENTS.parse(msg)) is None:
+            return
+        if isinstance(tapped, Typed):
+            self.typed = tapped.text.strip()
             return
         for event in await apply_tap(self.engine, self.counter, tapped):  # no speech here, so "only 5 left" is shown
             if isinstance(event, Say):

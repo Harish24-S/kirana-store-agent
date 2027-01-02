@@ -500,8 +500,9 @@ def test_chunks():
 
 def test_action_and_event_names_are_the_contract():
     assert set(B.ACTIONS) == {"bill_updated", "item_focus", "item_swapped", "order_confirmed", "view_changed", "store_card",
-                              "caption", "tool_called"}
+                              "caption", "tool_called", "too_noisy"}
     assert {e.__voqal_event__ for e in B.EVENTS} == {"qty_set", "item_removed", "bill_cancelled"}
+    assert {e.__voqal_event__ for e in B.CALL_EVENTS} == {"qty_set", "item_removed", "bill_cancelled", "typed"}
 
 
 def test_run_local_names_a_missing_variable():

@@ -1,5 +1,5 @@
 // The page's own words. "hi" is the Hinglish of the counter, "en" plain English. Buttons are the same in both.
-import type { Lang, Mic } from "./state/types";
+import type { Lang, Mic, VoiceNote } from "./state/types";
 
 export const SHOP = "Kirana Saathi";
 export const CONFIRM_TEXT = "haan, confirm kar do"; // the Confirm button says this for the customer: docs/VOICE_SPEC.md
@@ -17,6 +17,7 @@ const hi = {
   waking: "Dukaan khul rahi hai, one minute",
   changed: (total: string) => `Bill badal gaya. Kul ${total}.`,
   cancelled: "Bill cancel ho gaya. Aur kuch chahiye?",
+  noisy: "Bahut shor hai? Button daba kar boliye",
 };
 const en: typeof hi = {
   headline: ["Say it, and the", "bill is made"],
@@ -31,11 +32,29 @@ const en: typeof hi = {
   waking: "The shop is opening, one minute",
   changed: (total: string) => `The bill changed. Total ${total}.`,
   cancelled: "The bill is cancelled. Anything else?",
+  noisy: "Too noisy? Hold the button while you talk",
 };
 export const words = (lang: Lang) => (lang === "en" ? en : hi);
 
 /** What the microphone is doing, in words. */
-export const MIC: Record<Mic, string> = { off: "Voice is off", ready: "Tap to talk", listening: "Listening", thinking: "One moment", speaking: "Ananya is speaking" };
+export const MIC: Record<Mic, string> = {
+  off: "Voice is off", ready: "Tap to talk", connecting: "Connecting", listening: "Listening", thinking: "One moment", speaking: "Ananya is speaking", muted: "Mic is off",
+};
+export const HOLD = "Hold to talk";
+export const WEAK = "Weak internet. Try a phone hotspot.";
+export const NOTES: Record<VoiceNote, string> = {
+  blocked: "The microphone is blocked. Click the icon left of the web address and allow it, or type here.",
+  "blocked-os": "This computer blocks the microphone. Allow the browser in its privacy settings, or type here.",
+  dismissed: "Tap the button and allow the microphone, or type here.",
+  "in-use": "Another app is using the microphone. Close it, or type here.",
+  missing: "No microphone found. Plug one in, or type here.",
+  silent: "Nothing comes from the microphone. Is it muted?",
+  "no-mic": "The microphone did not start. Tap the button to try again, or type here.",
+  busy: "Voice is in use right now. Type your order, it works the same.",
+  "voice-off": "Voice is off right now. Type your order, it works the same.",
+  "no-call": "The call did not start. Type your order, or tap the button to try again.",
+  dropped: "The call was lost. The bill is safe: type, or tap the button to talk again.",
+};
 export const AGENT = "Ananya";
 
 export const rupees = (n: number) =>

@@ -37,10 +37,11 @@ interface Answer {
 }
 
 export const api = {
-  awake: () => call<{ ok: boolean }>("/healthz", undefined, {}, 2500),
+  awake: () => call<{ ok: boolean; voice: string }>("/healthz", undefined, {}, 2500),
   bootstrap: () => call<Bootstrap>("/api/bootstrap"),
   session: (customer_id: number, lang: Lang) => call<Answer & { session_id: string }>("/api/session", { customer_id, lang }),
   turn: (session_id: string, text: string) => call<Answer>("/api/turn", { session_id, text }),
   tap: (session_id: string, event: string, payload: object) => call<Answer>("/api/tap", { session_id, event, payload }),
+  voice: (session_id: string, lang: Lang) => call<unknown>("/api/voice/start", { session_id, lang }),
   reset: (key: string) => call<{ ok: boolean }>("/api/reset", {}, { "X-Demo-Key": key }),
 };

@@ -68,13 +68,13 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 `web/` is the page the customer and the shopkeeper look at: the talk panel and the shelf on the left, the paper bill on the right. It is React and TypeScript with plain CSS, and its fonts are bundled, so nothing loads from the internet.
 
-- Pick a customer, type an order, and the bill builds itself. Swaps, "last time" and "usual" are marked on the bill lines. Change amounts with − and +, or remove a line.
+- Pick a customer and talk, or type: the bill builds itself. Swaps, "last time" and "usual" are marked on the bill lines. Change amounts with − and +, or remove a line.
 - After confirming, the page lists the stock left, and a link for each drafted supplier message.
 - The key **M** (press Esc first if you are typing) shows the MCP tool calls behind each turn. The gear resets the demo data and asks for the demo key, which is kept in memory only.
 - Everything the server sends goes through one reducer (`web/src/state/reducer.ts`), and the same action delivered twice changes nothing.
-- Not built yet: the microphone button and the Store page.
+- Not built yet: the Store page.
 
-`npm --prefix web test` tests the reducer. `npm --prefix web run shots` runs the page in Chromium against recorded server answers and saves every screen in three sizes to `web/e2e/shots/` (the first time, run `npx playwright install chromium` in `web/`).
+`npm --prefix web test` tests the reducer and the call. `npm --prefix web run shots` runs the page in Chromium against recorded server answers and saves every screen in three sizes to `web/e2e/shots/` (the first time, run `npx playwright install chromium` in `web/`).
 
 ### Web server
 
@@ -87,15 +87,26 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 | `POST /api/session` `{customer_id, lang}` | a session id and the greeting (`customer_id` 0 = walk-in) |
 | `POST /api/turn` `{session_id, text}` | `{say: {voice, screen}, actions, ms}` |
 | `POST /api/tap` `{session_id, event, payload}` | `{actions}` for `qty_set`, `item_removed`, `bill_cancelled` |
-| `POST /api/voice/start` `{session_id}` | the connect parameters from Voqalize, or `busy`, `voice_off`, `failed` |
+| `POST /api/voice/start` `{session_id, lang}` | the connect parameters from Voqalize, or `busy`, `voice_off`, `failed` |
 | `GET /api/store/{topic}` | not built yet |
 | `POST /api/reset` | fresh demo data; needs `X-Demo-Key` = `DEMO_KEY` |
 
 `make dev` starts it with reload, `make run` serves on `PORT` (default 8000), `make test` runs the tests, `make reset` reseeds while the server is stopped. On a public host set `HOST=0.0.0.0` and `BEHIND_PROXY=1`, and run one process only.
 
-### Voice (in progress)
+### Voice
 
-`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. After 8 seconds of silence it repeats its open question once (after 4 if noise cut it off), and after a minute it says goodbye. It answers only what is meant for it: other talk in the shop is ignored, and a plain "haan" confirms only right after it asked. A product name that was misheard is asked about, never added. `STT_PATIENCE` (0 to 10) fixes how long it waits through a pause, and `VOICE_ACK=1` turns on Voqalize's own short acknowledgements. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
+One tap on a customer starts the call, and the agent greets. After that the customer just talks: the microphone stays open for the whole order, the customer can talk over the agent, and talk that is not meant for it is ignored.
+
+- The microphone button mutes and unmutes. "End call", "Next customer" or 60 seconds of silence end the call.
+- In a loud shop the page offers hold to talk: the microphone is open only while the button or the space bar is held. The gear menu can make that the normal way on this device. It also has the choice of microphone and two quiet sounds.
+- Tapping products and typing work during a call too.
+- If the microphone is blocked, the voice line is in use or the call is lost, the order goes on by typing, with the same bill.
+- The speech recogniser listens in the language the call starts in. Changing हिंदी / English during a call starts a new call in that language and keeps the bill.
+
+How well it hears in market noise is not measured yet.
+
+
+`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. After 8 seconds of silence it repeats its open question once (after 4 if noise cut it off), and after a minute it says goodbye. It answers only what is meant for it: other talk in the shop is ignored, and a plain "haan" confirms only right after it asked. A product name that was misheard is asked about, never added. `STT_PATIENCE` (0 to 10) fixes how long it waits through a pause, and `VOICE_ACK=1` turns on Voqalize's own short acknowledgements. To use it, fill the three `VOQALIZE_` values in `.env` and run `make run`. `uv run python voice/run_local.py` connects only the voice, for the agent's Playground in the Voqalize console.
 
 ### When the shop does not have it
 
@@ -201,6 +212,7 @@ To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the serve
 | rapidfuzz | fuzzy Hinglish product matching | MIT |
 | FastAPI, uvicorn | web server | MIT, BSD |
 | React, Vite, TypeScript | the page and its build | MIT, MIT, Apache 2.0 |
+| `@pipecat-ai/client-js`, `@voqalize/client-transport` | the call in the browser | BSD 2-Clause, MIT |
 | motion, lucide-react | animation, icons | MIT, ISC |
 | Anek Devanagari (Fontsource) | fonts | SIL OFL 1.1 |
 | Vitest, Playwright | page tests and screenshots | MIT, Apache 2.0 |

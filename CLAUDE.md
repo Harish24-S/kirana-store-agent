@@ -1,6 +1,6 @@
 # Kirana Saathi
 
-Voice agent for the counter of a small Indian grocery store, built for a Voqalize hackathon. Customers order by talking in Hindi, Hinglish or English and the bill builds on screen; the owner can ask about sales, stock and reorders by voice. The counter page in `web/` works by typing; the microphone comes next. The older Streamlit app is in `legacy/`.
+Voice agent for the counter of a small Indian grocery store, built for a Voqalize hackathon. Customers order by talking in Hindi, Hinglish or English and the bill builds on screen; the owner can ask about sales, stock and reorders by voice. The counter page in `web/` works by voice and by typing. The older Streamlit app is in `legacy/`.
 
 **Read docs/VOICE_SPEC.md before any change.** It has the architecture, hard rules, screen actions and the demo that must never break.
 
@@ -12,7 +12,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
 - `agent/`, only for the Streamlit app: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain.
-- `web/`: the page (Vite, React, TypeScript, plain CSS, one CSS file per component). `src/state/`: `reducer.ts` (every screen action), `useShop.ts` (requests, one queue), `types.ts` (the API); `words.ts` (all page text), `goods.ts` (how each product looks on the shelf), `theme.css` (colours, sizes). `e2e/`: `recorded.json` (real server answers), `shots.spec.ts` (every screen in 3 sizes), `flow.spec.ts` (behaviour)
+- `web/`: the page (Vite, React, TypeScript, plain CSS, one CSS file per component). `src/state/`: `reducer.ts` (every screen action), `useShop.ts` (requests, one queue), `types.ts` (the API); `words.ts` (all page text), `goods.ts` (how each product looks on the shelf), `theme.css` (colours, sizes). `src/voice/`: `call.ts` (what a call is doing; no browser in it), `client.ts` (the only file that knows the two voice packages; its own chunk), `useVoice.ts` (the hook), `settings.ts`, `sounds.ts`, `level.ts`. `e2e/`: `recorded.json` (real server answers), `shots.spec.ts` (every screen in 3 sizes), `flow.spec.ts` (typing), `voice.spec.ts` (a call; `voice.ts` replaces the client chunk with a stub)
 - `legacy/`: the Streamlit UI (`app.py`, `dashboard.py`, `ui_common.py`). Its packages are in the `legacy` dependency group, and the server must not import them
 - `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers; `test_smart.py`: regulars, second substitutes, small talk; `test_mishear.py`: names with one wrong sound (`-s` prints the counts); `test_this.py`: "yeh", "isko" after a tap; `test_what_we_have.py`: brands we do not have, "what do you have", needs, things we do not sell; `test_background.py`: chatter in the shop, and when a spoken "haan" confirms
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation (written when it was in the root folder)
@@ -22,7 +22,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Install: `uv sync` (Python 3.12)
 - Web server: `make dev` (reload, plus Vite on its own port), `make run` (build the page, then serve on PORT, default 8000)
 - Tests (temp DB, no LLM): `uv run pytest -q` or `make test` (about 7 min side by side; 5 files at a time is enough for 8 cores)
-- Page: `npm --prefix web test` (reducer), `npm --prefix web run build` (also checks types), `npm --prefix web run shots` (Playwright with recorded answers, about 1 min, pictures in `web/e2e/shots/`, not in git)
+- Page: `npm --prefix web test` (reducer and call), `npm --prefix web run build` (also checks types), `npm --prefix web run shots` (Playwright with recorded answers, about 1 min, pictures in `web/e2e/shots/`, not in git; it serves `web/dist`, so build first)
 - MCP smoke test (read-only): `uv run python scripts/smoke_mcp.py`
 - Reset the demo DB: `make reset`. While the server runs, only `POST /api/reset` with `X-Demo-Key` (bill ids start again, and the server holds open bills)
 - LLM requests used and left (makes none): `uv run python scripts/budget.py`
@@ -94,7 +94,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Look: brinjal talk panel, marigold garland, white paper bill, tinted product tiles on a pale lilac-white page. Colours and sizes are the variables in `theme.css`; use nothing else. Marigold = the microphone and "this just changed". Leaf green = confirm and done. Chilli red = out of stock and errors. Goods have their own colours (`--goods-*`).
 - One font, Anek Devanagari, for Hindi and English (`fonts.css` also moves its line box, or words sit too high in buttons). Smallest text 15 px: judges read it from a projector.
 - `Garland` is the voice picture. It reads `src/voice/level.ts` on every frame (`level.customer` while listening, `level.agent` while speaking, 0 to 1) and never hangs over the words. Never put these levels in React state.
-- `state.mic` (`off`, `ready`, `listening`, `thinking`, `speaking`) is set with `{page: "mic", mic}`. `Composer` shows all five; give it `onMic` to make the button work. A typed turn that waits shows as `thinking`.
+- `state.mic` (`off`, `ready`, `connecting`, `listening`, `thinking`, `speaking`, `muted`) is set with `{page: "mic", mic}`, only by `Call.show()`. `Composer` shows all seven. A typed turn that waits shows as `thinking`.
 - Every tile on the shelf can be tapped: `add()` sends `qty_set` with `bill_id` 0. What she fetches moves to the front of the shelf (`shelfOrder`), then the customer's usual things.
 - At quantity 1 the minus becomes a bin. After confirming, the panel turns green, petals fall once, and `Happened` replaces the shelf with stock and the WhatsApp messages.
 - Phone: what was said, the bill, the shelf, and the microphone under the thumb. The shelf leaves when there is a bill, and the garland too up to 740 px high. A long bill scrolls inside the paper.
@@ -102,13 +102,26 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 
 ## Page decisions
 
-- Every screen action gets the id `turn:index`; the same id again returns the same state object. The customer's own line is shown at once as `turn:0`, the id of the server's echo. An action that arrives both from a call and from typing would have two ids: the bill is safe, but the MCP strip would count it twice. Solve this when adding voice.
+- Every screen action gets the id `turn:index`; the same id again returns the same state object. The customer's own line is shown at once as `turn:0`, the id of the server's echo. Actions from a call get `call:n`. While an HTTP request is open, the call's `tool_called` is dropped, because the HTTP answer brings it too.
 - Turns and taps go through one queue. Quick taps on + add up before they are sent. After a tap the agent's last reply shows an old total, so the page says the new one itself.
 - The language switch sets the language the session starts in. With a bill open it changes only the page's words, because the engine follows what the customer types.
 - A new product should get an entry in `goods.ts`; without one it gets a plain pack.
 - DEMO_KEY is asked for once and kept in memory only. Never build it into the page.
 - Key M shows the MCP strip, but not while typing (Esc first).
 - After a server answer changes shape, record `e2e/recorded.json` again (PARSER_MODE=rules, temp DB).
+
+## Call in the page
+
+- `useShop` hands everything typed and tapped to `link.current.take()`. True = the call takes it, false = HTTP as without a call. While the call connects it waits up to 5 s, then goes to HTTP.
+- `typed {text}` is sent before `sendText`: the brain cannot tell typing from speech, and would ignore a typed sentence it takes for chatter. The page shows the customer's line at once and drops the brain's copy of it.
+- `RemoteAudioLevel` never comes from this transport (only Daily's sends it), so `client.ts` measures her voice on the audio track. `LocalAudioLevel` goes on while muted, so `Call` sets the level to 0 itself.
+- `onCallHealthChanged` does not know before a call that the microphone is blocked; `navigator.permissions` does.
+- Voqalize sends no words while the customer still talks: `UserTranscript` came only once per sentence, about 0.4 s after its end (4 test calls). Unfinished ones are handled if they ever come.
+- The microphone is asked for in the same tap, while `/api/session` is under way. A call that ends by itself: `BotDisconnected` before `Disconnected` = she hung up; `Disconnected` alone = the line was lost, one new call with the same session, then typing.
+- `busy` is tried again every 10 s with nothing on the page changing. A refused start does not count for the limit (20 calls in 10 min per address).
+- Language switch in a call = a new call with `lang` and the same session; measured 0.9 s.
+- `too_noisy` (`_count_noise`): 2 replies cut off by noise or 3 ignored sentences within 60 s. "Use the button" is for this customer; "Hold to talk" in the gear menu is kept in localStorage.
+- To try a call without a person: Chromium with `getUserMedia` replaced by a Web Audio stream that plays `say -v Lekha` recordings. Chrome's own fake microphone hangs here in headless mode. The laptop's speaker, echo and noise are not in such a test.
 
 ## Voice decisions
 
@@ -123,9 +136,9 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - A reply that is cut off sets the idle time to 4 s, so if it was only noise she asks again (at most twice in one silence). The next sentence sets it back to 8 s.
 - Patience is 5 while the customer lists items and 3 after a question to confirm (`ASKS_TO_CONFIRM`); env `STT_PATIENCE` fixes it. Env `VOICE_ACK` (default off) is Voqalize's own acknowledgement. With it on, Voqalize would also acknowledge chatter.
 - Chatter: before anything is shown, the brain asks `engine.meant_for_her` (`listening.judge`, then the product search). Not for her = no caption, no speech, no change, and the silence starts again. In doubt she answers. New chatter that gets an answer: add its verb or person to `DOING`. Typing never goes through this.
-- "ruko" and "ek minute" are ignored in a call (typed they get "Ji, boliye"); "kuch aur" is answered.
+- "ruko" and "ek minute" are ignored in a call, but if they cut her off she says only "Ji, boliye" and waits; typed they always get that. "kuch aur" is answered.
 - If chatter cut her off, she repeats her question at once; if it came before her first word, she carries out the customer's sentence again (`lost`). Two ignored sentences in a row without a bill: "Bataiye, kya chahiye?" once, which also ends the offer.
-- A plain "haan" or "theek hai" confirms only within 8 s (`YES_SECONDS`) after her confirm question was heard to the end (`may_confirm_at`, set in `on_finalize`). Otherwise she asks again. "confirm" and "pakka" always confirm (`says_confirm`). So a "haan" spoken over the end of her question is asked again.
+- A plain "haan" or "theek hai" confirms only within 8 s (`YES_SECONDS`) after her confirm question was heard to the end (`may_confirm_at`, set in `on_finalize`). Otherwise she asks again. "confirm" and "pakka" always confirm (`says_confirm`). "Heard" means the price was heard: a "haan" spoken over the last words of the question counts.
 - The late line (after 6 s) is spoken by the brain itself. Voqalize's own (`Config.late`) is off: it fires on every turn without speech, so also on ignored ones, and it cannot be stopped for one turn.
 - A turn that crashes is as silent as an ignored one: a test for silence must also check the log (`no_hidden_errors`).
 - `_tune` sends these in the background. Never await `configure` in `on_finalize`: the answer waits behind it.
@@ -155,4 +168,5 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: smarter and calmer conversation: regulars, second substitutes, small talk, silence and noise. Rules only, no model requests and no live call. Tests: 813 Python, 26 reducer, 57 in the browser. In the page only the recorded greeting changed.
 - 2027-01-02: misheard names are asked about, "yeh/isko/iska" after a touch, and chatter in a call is ignored. 144 names with one wrong sound: before 119 right, 0 asked, 25 refused, 0 wrong; now 119 right, 19 asked, 6 refused, 0 wrong. Rules only, no model requests and no live call. Tests: 914 Python, 26 reducer, 57 in the browser. Not tried live: real shop noise, and whether the 8 seconds feel right.
 - 2027-01-02: answers for customers who do not know the shop: other brands, "kya kya milta hai", needs, things we do not sell (saved for the owner). Rules only, no model requests and no live call. Tests: 1023 Python, 26 reducer, 57 in the browser. Not tried live yet: how the recogniser writes brands we do not have. Nothing shows the saved requests yet.
-- Next: the microphone button in the page, then the Store page with real answers for the store topics (now "coming soon").
+- 2027-01-02: voice in the page. Four test calls against the real Voqalize with a recorded Hindi voice (PARSER_MODE=rules, temp DB, no model requests): demo order ₹85, a change while she talked, chatter ignored, confirm, typing, shelf tap, language switch, too_noisy and hold to talk all worked. She stopped 0.36 and 0.75 s after the customer began to talk over her, and the first words were kept. "भैया" heard as "या" or "भैरया" is no longer an item. Tests: 1032 Python, 53 unit, 96 in the browser. Not tried: a person at the laptop's own microphone and speaker (echo, noise), a real phone.
+- Next: the owner's voice test and noise test (scores go in README), fix the slowest thing in those calls, then the Store page with real answers for the store topics (now "coming soon").

@@ -252,7 +252,9 @@ def test_voice_start_ok(client, monkeypatch):
     assert json.loads(seen[0].content) == {"agent_id": "agent-1", "init": {"session_id": sid, "customer_id": 2, "lang": "en"}}
     assert client.get("/api/bootstrap").json()["voice"] is True
     assert failed(client.post("/api/voice/start", json={"session_id": "nope"}), 404, "session_gone")
-    for _ in range(5):
+    client.post("/api/voice/start", json={"session_id": sid, "lang": "hi"})  # the switch on the page was changed
+    assert json.loads(seen[-1].content)["init"] == {"session_id": sid, "customer_id": 2, "lang": "hi"}
+    for _ in range(18):
         client.post("/api/voice/start", json={"session_id": sid})
     r = client.post("/api/voice/start", json={"session_id": sid})
     assert failed(r, 429, "too_many") and 500 < int(r.headers["retry-after"]) <= 601
@@ -283,6 +285,15 @@ def test_voice_start_refused(client, monkeypatch, status, error, call_open, expe
     r = client.post("/api/voice/start", json={"session_id": sid})
     assert failed(r, {"busy": 409, "failed": 502}[expected], expected) and SECRET not in r.text and "oops" not in r.text
     assert say(client, sid, "ek maggi dena")["say"]["screen"]  # typing goes on
+
+
+def test_asking_again_while_the_line_is_busy_costs_nothing(client, monkeypatch):
+    for name, value in VOICE.items():
+        monkeypatch.setenv(name, value)
+    voqalize(client, lambda request: httpx.Response(429, json={"error": {"code": "busy", "message": "x"}}))
+    sid = start(client)
+    for _ in range(25):
+        assert failed(client.post("/api/voice/start", json={"session_id": sid}), 409, "busy")
 
 
 def test_voice_connection_comes_and_goes(monkeypatch, capsys):

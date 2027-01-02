@@ -137,3 +137,16 @@ def test_no_product_word_counts_as_chatter():
 
 def test_gurmukhi_letters_read_like_devanagari():
     assert norm("ਦੋ ਮੈਗੀ") == norm("दो मैगी") and norm("ਅੰਡੇ") == norm("अंडे")
+
+
+@pytest.mark.parametrize("text", ["या दो मैगी", "ya do maggi", "भैरया दो मैगी"])
+def test_half_a_bhaiya_is_not_an_item(text):
+    """Seen live: "भैया" was heard as "या" and "भैरया", and she said "yaa hamare yahan nahi milta"."""
+    on_bill, say = first(text)
+    assert on_bill == {MAGGI: 2} and no_refusal(say)
+
+
+def test_no_product_name_is_taken_for_bhaiya():
+    with get_conn() as conn:
+        names = " ".join(f"{r['spoken_hi']} {r['aliases_hi']}" for r in conn.execute("SELECT spoken_hi, aliases_hi FROM products"))
+    assert not [w for w in norm(names).split() if P._is_bhaiya(w)]

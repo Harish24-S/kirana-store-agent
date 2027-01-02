@@ -1,5 +1,6 @@
 .composer { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 20px; padding: 10px 24px 24px 32px; background: var(--brinjal); color: var(--paper); transition: background 0.5s; }
 .composer.done { background: var(--leaf-dark); }
+@media (min-width: 901px) { .composer.calling { grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 0.9fr); } } /* room for End call */
 
 .mic { position: relative; width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; background: var(--marigold); color: var(--ink); transition: transform 0.15s, background 0.2s; }
 .mic:hover:not(:disabled) { transform: scale(1.04); }
@@ -7,13 +8,20 @@
 .mic.off { background: var(--brinjal-up); color: var(--on-dark); }
 .done .mic.off { background: rgb(255 255 255 / 14%); }
 .mic.listening { box-shadow: 0 0 0 7px rgb(255 178 36 / 30%), 0 0 0 15px rgb(255 178 36 / 14%); }
+.mic.muted { background: var(--brinjal-up); color: var(--marigold); }
 .mic.speaking { background: var(--paper); }
-.mic.thinking::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 4px solid transparent; border-top-color: var(--marigold); animation: turn 0.9s linear infinite; }
+.mic.thinking::after, .mic.connecting::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 4px solid transparent; border-top-color: var(--marigold); animation: turn 0.9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .mic.thinking::after { animation-duration: 4s; } }
+@media (prefers-reduced-motion: reduce) { .mic.thinking::after, .mic.connecting::after { animation-duration: 4s; } }
 
 .composer .status { font-size: 27px; font-weight: 660; line-height: 1.1; white-space: nowrap; }
 .composer .hint { margin-top: 2px; font-size: 17px; line-height: 1.25; color: var(--on-dark); }
+
+.composer .aside { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; font-size: 18px; line-height: 1.25; color: var(--on-dark); }
+.composer .aside button, .composer .end-call { min-height: 32px; font-weight: 560; color: var(--paper); text-decoration: underline; text-underline-offset: 4px; }
+.composer .doing { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+.composer .doing .hint { grid-column: 1; }
+.composer .end-call { grid-area: 1 / 2 / 3 / 3; min-height: 44px; font-size: 17px; white-space: nowrap; }
 
 .composer form { position: relative; }
 .composer input { width: 100%; height: 60px; padding: 0 62px 0 24px; border: 0; border-radius: 30px; background: var(--brinjal-up); color: var(--paper); font-size: 20px; }
@@ -32,12 +40,14 @@
   .composer form button { width: 44px; height: 44px; top: 5px; }
 }
 @media (max-width: 900px) {
-  .composer { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
-  .composer .doing { grid-area: 1 / 1; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+  .composer { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; grid-auto-flow: dense; padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
+  .composer .doing { grid-column: 1; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
   .composer .status { font-size: 19px; }
   .composer .hint { display: none; }
-  .composer form { grid-area: 2 / 1; }
-  .composer .mic { grid-area: 1 / 2 / 3 / 3; width: 76px; height: 76px; }
+  .composer .aside { font-size: 16px; }
+  .composer .doing .end-call { margin-left: auto; min-height: 32px; font-size: 16px; }
+  .composer form { grid-column: 1; }
+  .composer .mic { grid-column: 2; grid-row: span 2; width: 76px; height: 76px; }
   .composer input { height: 48px; padding: 0 52px 0 18px; font-size: 18px; }
   .composer form button { width: 40px; height: 40px; top: 4px; right: 4px; }
 }

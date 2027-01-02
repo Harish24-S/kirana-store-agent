@@ -6,6 +6,13 @@ import type { Customer, Lang, Problem, ScreenAction } from "./types";
 
 const SLOW_AFTER = 4000;
 const RETRY_EVERY = 3000;
+const SETTLED_BY = 1500; // a tap that went through a call has changed the bill by then
+
+/** A call, if one is on: it takes what is typed and tapped. True: it will. False: the HTTP API has to. otherwise: the line was lost first. */
+interface Link {
+  on: boolean;
+  take(item: { text: string } | { event: string; payload: object }, otherwise: () => void): boolean;
+}
 
 export function useShop() {
   const [state, dispatch] = useReducer(reducer, initial);
@@ -15,6 +22,9 @@ export function useShop() {
   const line = useRef<Promise<unknown>>(Promise.resolve()); // turns and taps reach the server in the order they were made
   const wanted = useRef(new Map<number, number>()); // what the + and - buttons asked for and the server has not answered yet
   const key = useRef(""); // the demo key: in memory only, never in the page or in storage
+
+  const link = useRef<Link | null>(null);
+  const posting = useRef(0); // requests that are open
 
   const show = useCallback((actions: ScreenAction[]) => {
     const turn = ++turns.current;
@@ -82,25 +92,31 @@ export function useShop() {
     const mine = () => now.current.session === session;
     const run = async () => {
       if (!mine()) return;
+      posting.current++;
       try {
         const r = await work();
         if (mine()) done(r);
       } catch (e) {
         if (mine()) failed(e);
+      } finally {
+        posting.current--;
       }
     };
     line.current = line.current.then(run);
   }, []);
 
-  const choose = useCallback(async (customer: Customer, lang: Lang = now.current.lang) => {
-    if (now.current.waiting) return;
+  /** Returns the id of the new session, or null. */
+  const choose = useCallback(async (customer: Customer, lang: Lang = now.current.lang): Promise<string | null> => {
+    if (now.current.waiting) return null;
     dispatch({ page: "opening", customer });
     try {
       const r = await api.session(customer.id, lang);
       dispatch({ page: "opened", session: r.session_id });
       show(r.actions);
+      return r.session_id;
     } catch (e) {
       fail(e);
+      return null;
     }
   }, [fail, show]);
 
@@ -112,15 +128,18 @@ export function useShop() {
     dispatch({ page: "sending" });
     // At once, before the server has it. The answer starts with this same caption, which then changes nothing.
     withIds([{ command: "caption", payload: { who: "customer", text: text.trim() } }]);
-    inLine(session, () => api.turn(session, text.trim()),
+    const post = () => inLine(session, () => api.turn(session, text.trim()),
       (r) => { withIds(r.actions); dispatch({ page: "settled" }); },
       (e) => fail(e, { retry: text.trim() }));
+    if (!link.current?.take({ text: text.trim() }, post)) post();
   }, [fail, inLine]);
 
   const tap = useCallback((event: string, payload: object, after?: () => void) => {
     const { session } = now.current;
     if (!session) return;
-    inLine(session, () => api.tap(session, event, payload), (r) => { after?.(); show(r.actions); }, (e) => { after?.(); fail(e); });
+    const post = () => inLine(session, () => api.tap(session, event, payload), (r) => { after?.(); show(r.actions); }, (e) => { after?.(); fail(e); });
+    if (!link.current?.take({ event, payload }, post)) post();
+    else if (after) setTimeout(after, SETTLED_BY);
   }, [fail, inLine, show]);
 
   const setQty = useCallback((product_id: number, change: 1 | -1) => {
@@ -166,6 +185,7 @@ export function useShop() {
     const s = now.current;
     if (lang === s.lang) return;
     dispatch({ page: "lang", lang });
+    if (link.current?.on) return; // the call starts again in that language, with the same session
     if (s.customer && s.session && !s.bill && !s.done && !s.waiting && !s.captions.some((c) => c.who === "customer")) void choose(s.customer, lang);
   }, [choose]);
 
@@ -189,6 +209,6 @@ export function useShop() {
     else if (problem?.retry) send(problem.retry);
   }, [choose, send]);
 
-  return { state, dispatch, choose, send, add, setQty, removeItem, cancelBill, nextCustomer, setLang, reset, retry, hasKey: () => key.current !== "" };
+  return { state, dispatch, choose, send, add, setQty, removeItem, cancelBill, nextCustomer, setLang, reset, retry, link, posting, hasKey: () => key.current !== "" };
 }
 export type Shop = ReturnType<typeof useShop>;

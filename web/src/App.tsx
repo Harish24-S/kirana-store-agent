@@ -11,9 +11,11 @@ import { StorePage } from "./components/StorePage";
 import { Talk } from "./components/Talk";
 import { TopBar } from "./components/TopBar";
 import { useShop } from "./state/useShop";
+import { useVoice } from "./voice/useVoice";
 
 export function App() {
   const shop = useShop();
+  const voice = useVoice(shop);
   const { state, dispatch } = shop;
 
   useEffect(() => {
@@ -27,23 +29,23 @@ export function App() {
   }, [dispatch, state.showCalls]);
 
   const atDoor = !state.ready || (state.view === "counter" && !state.customer);
-  const mic = state.waiting ? "thinking" : state.mic;
+  const mic = state.waiting && state.mic !== "connecting" ? "thinking" : state.mic;
   return (
     <div className={atDoor ? "app at-door" : "app"}>
-      <TopBar shop={shop} />
+      <TopBar shop={shop} voice={voice} />
       {!state.online && <p className="notice" role="status">No internet right now. What is on the bill is safe.</p>}
       {!state.ready ? (
         <Opening lang={state.lang} waking={state.serverDown} />
       ) : state.view === "store" ? (
         <StorePage />
       ) : !state.customer ? (
-        <Picker shop={shop} />
+        <Picker shop={shop} choose={voice.choose} />
       ) : (
         <main className={state.done ? "counter is-done" : state.bill ? "counter has-bill" : "counter"}>
           <div className="counter-left">
             <div className="stage">
               <Talk shop={shop} mic={mic} />
-              <Composer shop={shop} mic={mic} />
+              <Composer shop={shop} mic={mic} voice={voice} onMic={voice.onMic} />
             </div>
             {state.done ? <Happened shop={shop} /> : <Shelf shop={shop} />}
           </div>

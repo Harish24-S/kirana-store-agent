@@ -44,7 +44,7 @@ VOICE_RETRY_SECONDS = 5.0
 WEB = ROOT / "web" / "dist"
 MAX_BODY = 10_000  # bytes
 LIMITS = {  # kind: (requests, seconds) per IP
-    "turn": (30, 60), "voice": (6, 600), "tap": (120, 60), "session": (30, 60), "bootstrap": (60, 60), "reset": (10, 60)}
+    "turn": (30, 60), "voice": (20, 600), "tap": (120, 60), "session": (30, 60), "bootstrap": (60, 60), "reset": (10, 60)}
 TAPS = {e.__voqal_event__: e for e in EVENTS}
 MESSAGES = {  # error code: (status, what the page can show)
     "bad_request": (422, "That request was not understood."),
@@ -160,6 +160,11 @@ class RateLimiter:
             raise ApiError("too_many", retry_after=int(times[0] + seconds - now) + 1)
         times.append(now)
 
+    def refund(self, kind: str, ip: str) -> None:
+        """The last request did not get what it asked for, so it does not count."""
+        if times := self.seen.get((kind, ip)):
+            times.pop()
+
 
 def client_ip(request: Request) -> str:
     """BEHIND_PROXY = how many proxies are in front (1 on most hosts). Each adds the address it saw at the END of
@@ -216,6 +221,7 @@ class TapIn(BaseModel):
 
 class VoiceStart(BaseModel):
     session_id: SessionId
+    lang: Literal["hi", "en"] | None = None  # the language she listens in first; None = the one the session is in
 
 
 def action(command: str, **payload) -> dict:
@@ -373,11 +379,12 @@ def create_app(parser=None) -> FastAPI:
             r = await app.state.http.post(
                 CONNECT_URL, headers={"Authorization": f"Bearer {os.environ['VOQALIZE_AGENT_SECRET']}"},
                 json={"agent_id": os.environ["VOQALIZE_AGENT_ID"],
-                      "init": {"session_id": s.id, "customer_id": s.customer["id"], "lang": s.language}})
+                      "init": {"session_id": s.id, "customer_id": s.customer["id"], "lang": body.lang or s.language}})
         except httpx.HTTPError as e:
             log.warning("voice start failed: %s", type(e).__name__)
             raise ApiError("failed") from None
         if not r.is_success:
+            app.state.limiter.refund("voice", client_ip(request))  # the page tries again quietly while the line is busy
             raise ApiError(refusal(r, any(x.on_show for x in app.state.engine.sessions.values())))
         return Response(r.content, r.status_code, media_type=r.headers.get("content-type", "application/json"))
 

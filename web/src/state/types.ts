@@ -2,7 +2,25 @@
 
 export type Lang = "hi" | "en";
 /** What the call is doing. "thinking" also covers a typed sentence that waits for its answer. */
-export type Mic = "off" | "ready" | "listening" | "thinking" | "speaking";
+export type Mic = "off" | "ready" | "connecting" | "listening" | "thinking" | "speaking" | "muted";
+/** Why there is no call, or what is wrong with it. The words are in words.ts. */
+export type VoiceNote = "blocked" | "blocked-os" | "dismissed" | "in-use" | "missing" | "silent" | "no-mic" | "busy" | "voice-off" | "no-call" | "dropped";
+export interface VoiceState {
+  /** This shop has a voice. */
+  available: boolean;
+  /** A call is on, or starting. */
+  on: boolean;
+  /** The microphone is open only while the button is held. */
+  hold: boolean;
+  /** She was cut off or overheard the shop too often. */
+  noisy: boolean;
+  /** The customer talks over her last reply. */
+  cut: boolean;
+  /** What the customer is saying, before it is a caption. */
+  hearing: string;
+  weak: boolean;
+  note: VoiceNote | null;
+}
 export type Tag = null | "usual" | "last_time" | "substitute";
 
 export interface Line {
@@ -78,6 +96,7 @@ export type ScreenAction = { id?: string } & (
   | { command: "store_card"; payload: StoreCard }
   | { command: "caption"; payload: Caption }
   | { command: "tool_called"; payload: ToolCall }
+  | { command: "too_noisy"; payload: object }
 );
 
 export interface Customer {
@@ -126,7 +145,8 @@ export type PageEvent =
   | { page: "shop_reset" }
   | { page: "lang"; lang: Lang }
   | { page: "calls"; show: boolean }
-  | { page: "mic"; mic: Mic };
+  | { page: "mic"; mic: Mic }
+  | ({ page: "voice" } & Partial<VoiceState>);
 
 export interface State {
   // The shop, as the server tells it
@@ -155,4 +175,5 @@ export interface State {
   lang: Lang;
   showCalls: boolean;
   mic: Mic;
+  voice: VoiceState;
 }

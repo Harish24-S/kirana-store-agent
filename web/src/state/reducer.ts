@@ -27,6 +27,7 @@ export const initial: State = {
   lang: "hi",
   showCalls: false,
   mic: "off",
+  voice: { available: false, on: false, hold: false, noisy: false, cut: false, hearing: "", weak: false, note: null },
 };
 
 /** A new customer, or nobody yet. The shop, the language and the strip of calls stay. */
@@ -41,6 +42,9 @@ const cleared = {
   waiting: null,
   problem: null,
 } satisfies Partial<State>;
+
+/** The next customer starts in the normal way again. */
+const quiet = (s: State): State["voice"] => ({ ...s.voice, hold: false, noisy: false, cut: false, hearing: "", weak: false, note: s.voice.note?.startsWith("blocked") ? s.voice.note : null });
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -86,7 +90,7 @@ function applyAction(s: State, a: ScreenAction): State {
     case "order_confirmed": {
       if (same(s.done, a.payload)) return s;
       const products = withStock(s.products, [...a.payload.low, ...a.payload.stock]);
-      return { ...s, done: a.payload, bill: null, products };
+      return { ...s, done: a.payload, bill: null, products, voice: s.voice.noisy ? { ...s.voice, noisy: false } : s.voice };
     }
 
     case "view_changed":
@@ -98,6 +102,9 @@ function applyAction(s: State, a: ScreenAction): State {
     case "caption": {
       if (a.id && s.captions.slice(0, -1).some((c) => c.id === a.id)) return s;
       const last = s.captions.at(-1);
+      // The sentence is complete, so the words heard so far go. Her next reply is not the one that was cut off
+      const voice = a.payload.who === "customer" ? { ...s.voice, hearing: "" } : { ...s.voice, cut: false };
+      if (!same(voice, s.voice)) s = { ...s, voice };
       if (last?.who === a.payload.who && last.text === a.payload.text) return s.replyStale ? { ...s, replyStale: false } : s;
       const captions = [...s.captions, a.id ? { ...a.payload, id: a.id } : a.payload];
       // A new sentence from the customer: whatever was lifted on the shelf goes back
@@ -110,6 +117,9 @@ function applyAction(s: State, a: ScreenAction): State {
       return { ...s, calls: [...s.calls, call].slice(-KEPT_CALLS), callCount: s.callCount + 1 };
     }
 
+    case "too_noisy":
+      return s.voice.noisy || !s.voice.on ? s : { ...s, voice: { ...s.voice, noisy: true } };
+
     default: // an action this page does not know yet
       return s;
   }
@@ -118,7 +128,7 @@ function applyAction(s: State, a: ScreenAction): State {
 function applyPage(s: State, e: PageEvent): State {
   switch (e.page) {
     case "loaded":
-      return { ...s, ready: true, serverDown: false, products: e.data.products, customers: e.data.customers };
+      return { ...s, ready: true, serverDown: false, products: e.data.products, customers: e.data.customers, voice: e.data.voice ? { ...s.voice, available: true } : s.voice };
     case "server_down":
       return { ...s, serverDown: true };
     case "server_up":
@@ -126,7 +136,7 @@ function applyPage(s: State, e: PageEvent): State {
     case "online":
       return s.online === e.online ? s : { ...s, online: e.online };
     case "opening":
-      return { ...s, ...cleared, customer: e.customer, waiting: "sending" };
+      return { ...s, ...cleared, voice: quiet(s), customer: e.customer, waiting: "sending" };
     case "opened":
       return { ...s, session: e.session, waiting: null };
     case "sending":
@@ -139,17 +149,22 @@ function applyPage(s: State, e: PageEvent): State {
       // Without a session the customer could not be opened: back to the question who is here
       return { ...s, waiting: null, problem: e.problem, customer: s.session ? s.customer : null };
     case "pick_customer":
-      return { ...s, ...cleared, customer: null };
+      return { ...s, ...cleared, voice: quiet(s), customer: null };
     case "put_back": // what she fetched goes back to its place on the shelf
       return { ...s, focus: [] };
     case "shop_reset":
-      return { ...s, ...cleared, customer: null, calls: [], callCount: 0, cards: {}, view: "counter" };
+      return { ...s, ...cleared, voice: quiet(s), customer: null, calls: [], callCount: 0, cards: {}, view: "counter" };
     case "lang":
       return { ...s, lang: e.lang };
     case "calls":
       return { ...s, showCalls: e.show };
     case "mic":
       return s.mic === e.mic ? s : { ...s, mic: e.mic };
+    case "voice": {
+      const { page: _, ...change } = e;
+      const voice = { ...s.voice, ...change };
+      return same(voice, s.voice) ? s : { ...s, voice };
+    }
   }
 }
 

@@ -57,11 +57,15 @@ def test_who_is_it_for(bill):
 
 def test_what_she_ignores_in_a_call():
     async def story(c, _):
+        noisy = []
         await c.say("do maggi dena")
         for text in IGNORED:
             before = len(c.d.ui_commands)
-            assert await c.say(text) == ("", []), text
-            assert len(c.d.ui_commands) == before and lines(c.counter) == {MAGGI: 2}, text
+            say, shown = await c.say(text)
+            noisy += [name for name, _ in shown]
+            assert say == "" and lines(c.counter) == {MAGGI: 2}, text
+            assert all(name == "too_noisy" for name, _ in shown) and len(c.d.ui_commands) == before + len(shown), text
+        assert len(noisy) == len(IGNORED) // 3  # the page offers the button, nothing else
         assert not c.ended()
 
     call(story)
@@ -251,5 +255,68 @@ def test_these_always_confirm(monkeypatch, text):
         await c.say("do maggi dena")
         clock.now += 50
         assert "पक्का हो गया" in (await c.say(text))[0] and c.counter.bill is None
+
+    call(story)
+
+
+# ---------- too noisy, and typing during a call ----------
+
+def test_too_noisy_after_three_ignored_sentences(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        for text in IGNORED[:2]:
+            await c.say(text)
+        clock.now += 61  # the first two are too long ago
+        for text in IGNORED[2:4]:
+            await c.say(text)
+        assert "too_noisy" not in c.names()
+        await c.say(IGNORED[4])
+        assert c.names().count("too_noisy") == 1 and lines(c.counter) == {MAGGI: 2}
+
+    call(story)
+
+
+def test_too_noisy_after_two_cuts(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        for nth in (0, 1):
+            assert c.names().count("too_noisy") == 0
+            await c.d.barge_in(("do maggi dena", "teen kar do")[nth], wait_for_complete=True, heard_prefix="कुल" if nth == 0 else "मैगी")
+            await asyncio.sleep(0.05)
+            clock.now += 4
+            assert (await c.d.user_idle(level=1, idle_ms=4000)).text  # no sentence came, so it was noise
+        assert c.names().count("too_noisy") == 1
+
+    call(story)
+
+
+def test_ruko_is_not_noise():
+    async def story(c, _):
+        for _ in range(3):
+            await c.d.barge_in("kitna hua", wait_for_complete=True, heard_prefix="क")
+            await asyncio.sleep(0.05)
+            assert (await c.say("ruko"))[0]
+        assert "too_noisy" not in c.names()
+
+    call(story)
+
+
+def test_what_is_typed_in_a_call_is_always_answered(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        async def type_in(text):
+            await c.d.send_ui_event("typed", {"text": text})
+            await asyncio.sleep(0.05)
+            return (await c.say(text))[0]
+
+        assert await c.say("ruko") == ("", []) and await type_in("ruko")
+        await c.say("do maggi dena")
+        clock.now += 60
+        assert await c.say("मम्मी चलो ना") == ("", [])  # the sign counts for one sentence only
+        assert "पक्का हो गया" in await type_in("haan")  # nobody types a yes by accident
 
     call(story)
