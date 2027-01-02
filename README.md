@@ -59,6 +59,7 @@ Typing and voice both use it. `agent/engine.py` takes one sentence and returns s
 
 1. `agent/parser.py` turns the sentence into JSON (intent, items, quantities). Pure "haan" or "cancel" needs no LLM, everything else one call, and rules take over if no model answers.
    Questions about a product ("Maggi hai kya?", "how much is the bread?") need no LLM either: the agent answers with price and stock and offers it, and "haan" adds it.
+   The same goes for what people say around an order: "mera usual de do", "pichli baar kya liya tha?", "koi aur doodh dikhao", "amul hi chahiye", "bas", "discount milega?", "UPI chalega?", "phir se bolo", "biscuit dikhao". Weekly regulars are offered their usual item in the greeting.
 2. The engine picks products, swaps what is out of stock, and makes, changes and confirms bills in code, through the MCP servers. Measures are rounded up to whole packs (half a kilo of sugar is one 1 kg pack), and the agent says so.
 3. `agent/phrases.py` holds every reply as a template: Hindi in Devanagari with numbers as words to speak, and Hinglish or English with digits for the screen.
 
@@ -94,7 +95,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 ### Voice (in progress)
 
-`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
+`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. After 8 seconds of silence it repeats its open question once (after 4 if noise cut it off), and after a minute it says goodbye. `STT_PATIENCE` (0 to 10) fixes how long it waits through a pause, and `VOICE_ACK=1` turns on Voqalize's own short acknowledgements. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
 
 ## MCP tools
 

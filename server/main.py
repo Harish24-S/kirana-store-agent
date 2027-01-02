@@ -319,7 +319,7 @@ def create_app(parser=None) -> FastAPI:
         if not known["found"]:
             raise ApiError("unknown_customer")
         s = await engine.open_session(body.customer_id, body.lang)
-        hello = engine.greeting(s)
+        hello = await engine.greeting(s)
         return {"session_id": s.id, "say": spoken(hello), "actions": [as_actions(hello)]}
 
     @app.post("/api/turn", dependencies=[limit("turn")])

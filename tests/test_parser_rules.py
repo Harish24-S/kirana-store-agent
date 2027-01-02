@@ -102,7 +102,7 @@ def test_not_a_confirm(text):
     assert P.quick_parse(text) is None
 
 
-@pytest.mark.parametrize("text", ["nahi", "confirm mat karo", "haan mat karo", "नहीं", "bas", "bhaiya ji"])
+@pytest.mark.parametrize("text", ["nahi", "confirm mat karo", "haan mat karo", "नहीं", "bhaiya ji"])
 def test_a_no_or_filler_never_confirms_or_cancels(text):
     assert P.quick_parse(text).intent == "other"
 

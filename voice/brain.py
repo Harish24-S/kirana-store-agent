@@ -12,6 +12,7 @@ serves one call:
 session.init (all optional): session_id = carry on with that CounterSession (voice <-> typing), customer_id (default: Rohan
 Sharma; an unknown id is a walk-in), lang = "hi" | "en".
 """
+import asyncio
 import os
 import re
 import sys
@@ -23,19 +24,24 @@ from typing import Literal
 from loguru import logger
 from voqalize.sdk import (Action, AppEvent, AppEvents, Brain, RequestRejected, SpeechChunk, SpeechEnd, SpeechStart, TurnStep,
                           Unsupported)
-from voqalize.sdk.wire import Config, IdleConfig, LateConfig, SttConfig, TtsConfig
+from voqalize.sdk.wire import AckConfig, Config, IdleConfig, LateConfig, SttConfig, TtsConfig
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.engine import CounterSession, Show, StoreEngine  # noqa: E402
 from agent.parser import ParseResult  # noqa: E402
-from agent.phrases import LATE, Say, compose  # noqa: E402
+from agent.phrases import ASKS_TO_CONFIRM, LATE, Say, compose  # noqa: E402
 
 DEFAULT_VOICE = "aurivox-1/ananya"
 DEFAULT_HEARING = "audira-multi"  # Hindi and English in one call; "audira" hears only the language the call is in
 DEFAULT_CUSTOMER = 1  # Rohan Sharma, for a Playground call, which sends no init
 MAX_CALL_SECONDS = 6 * 60  # a public link must not use up the credits
-IDLE_MS = 20_000
-LATE_MS = 9_000
+IDLE_MS = 8_000  # of silence until she asks her open question again
+CUT_IDLE_MS = 4_000  # the same when something cut her off: if no sentence follows, it was noise
+GOODBYE_AFTER_MS = 60_000  # of silence until she says goodbye and hangs up
+MAX_REMINDERS = 2  # the second one only if noise cut off the first
+LATE_MS = 6_000
+PATIENCE_LISTING = 5  # 0 to 10: how long a pause in the middle of a list may be
+PATIENCE_CONFIRM = 3  # after "shall I confirm?" the answer is short
 MAX_SENTENCE = 240  # characters; the voice stays silent for a sentence over about 500
 
 
@@ -149,6 +155,14 @@ class KiranaBrain(Brain):
         self.voice_language: str | None = None  # what the voice is set to now
         self.attached = False
         self.spoken_turns: dict[int, dict] = {}  # speech_id -> the engine's turn, until we know if it was heard
+        self.speech_of: dict[int, int] = {}  # speech_id -> how many sentences the customer had said by then
+        self.sentences = 0
+        self.cut = False  # her last reply was cut off, and no sentence has followed
+        self.reminders = 0  # how often she has asked her question again in this silence
+        self.silent_since: float | None = None
+        self.patience = _patience()
+        self.asked: dict[str, int] = {}  # the idle time and the patience Voqalize was last asked for
+        self.tasks: set[asyncio.Task] = set()
 
     # ---------- start and end ----------
 
@@ -170,6 +184,8 @@ class KiranaBrain(Brain):
         await self._set_voice(session, first=True)
 
     async def on_session_end(self, session) -> None:
+        for task in self.tasks:
+            task.cancel()
         if self.counter.on_show == self._on_show:  # not if a newer call has taken over
             self.counter.on_show = self.counter.on_parse = None
             self.counter.switch_after = 1
@@ -178,7 +194,7 @@ class KiranaBrain(Brain):
         s = self.counter
         if s.bill:  # came over from typing
             session.dispatch(BillUpdated(bill=self.engine.view(s)))
-        say = self.engine.greeting(s)
+        say = await self.engine.greeting(s)
         session.dispatch(Caption(who="agent", text=say.screen))
         return say.voice
 
@@ -190,19 +206,54 @@ class KiranaBrain(Brain):
         for voice in dict.fromkeys((self.voice, DEFAULT_VOICE)):  # a wrong VOICE_ID must not make the shop mute
             try:
                 await session.configure(Config(
-                    stt=SttConfig(model=self.hearing, languages=[language] if self.hearing == "audira" else ["hi", "en"]),
+                    stt=SttConfig(model=self.hearing, languages=[language] if self.hearing == "audira" else ["hi", "en"],
+                                  patience=self._patience_now() if first else None),
                     tts=TtsConfig(voice=voice, language=language),
                     idle=IdleConfig(timeout_ms=IDLE_MS) if first else None,
+                    ack=AckConfig(enabled=_ack()) if first else None,
                     late=LateConfig(after_ms=LATE_MS, text=LATE[language])))
                 self.voice, self.voice_language = voice, language
+                if first:
+                    self.asked = {"idle": IDLE_MS, "patience": self._patience_now()}
                 return
             except (RequestRejected, Unsupported, TimeoutError) as e:
                 logger.error("voice {} in {} was not set: {}", voice, language, e)
+
+    def _patience_now(self) -> int:
+        if self.patience is not None:
+            return self.patience
+        last = self.counter.last_say
+        return PATIENCE_CONFIRM if last and last.ending in ASKS_TO_CONFIRM else PATIENCE_LISTING
+
+    def _tune(self, idle_ms: int = IDLE_MS) -> None:
+        """Idle time and patience, if they have to change. In the background: a reply never waits for it, and on_finalize must not
+        (the answer would be queued behind it)."""
+        want = {"idle": idle_ms, "patience": self._patience_now()}
+        new = {k: v for k, v in want.items() if self.asked.get(k) != v}
+        if not new:
+            return
+        self.asked = want
+
+        async def send():
+            try:
+                await self.session.configure(Config(idle=IdleConfig(timeout_ms=new["idle"]) if "idle" in new else None,
+                                                    stt=SttConfig(patience=new["patience"]) if "patience" in new else None))
+            except (RequestRejected, Unsupported, TimeoutError) as e:
+                logger.error("{} was not set: {}", new, e)
+                self.asked = {}  # ask for both next time
+
+        task = asyncio.create_task(send())  # tasks start in order, so the last one wins
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
 
     # ---------- turns: the only places that may speak ----------
 
     async def on_user_message(self, session, msg):
         last_turn = time.monotonic() - self.started >= MAX_CALL_SECONDS
+        self.sentences += 1
+        sentence, answered = self.sentences, False
+        self.cut, self.reminders, self.silent_since = False, 0, None
+        self._tune()
         try:
             try:
                 session.dispatch(Caption(who="customer", text=msg.text))
@@ -210,6 +261,7 @@ class KiranaBrain(Brain):
                     async for event in events:
                         if isinstance(event, Say):
                             await self._set_voice(session)
+                            self._tune()  # she may be asking to confirm now
                             async for speech in self._speak(session, event, self.counter.last_turn):
                                 yield speech
             except Exception:
@@ -219,16 +271,31 @@ class KiranaBrain(Brain):
             if last_turn:  # the sentence above still counts: it may have been the "haan"
                 async for speech in self._speak(session, compose(self.counter.language, [], "time_up")):
                     yield speech
+            answered = True
         finally:
+            if not answered and sentence == self.sentences:  # cut off before the end, maybe before the first word
+                self._cut_off()
             if last_turn:  # also if the customer talks over the goodbye
                 session.end("time_limit")
 
     async def on_user_idle(self, session, idle):
-        if idle.level == 1:
-            if self.counter.bill:
-                self.counter.offer = []  # the line below asks to confirm, so "haan" means the bill again
-            async for speech in self._speak(session, compose(self.counter.language, [], "idle_open" if self.counter.bill else "idle")):
+        """Her open question once more, then quiet, then a goodbye after a minute. Not by idle.level: a cut restarts that."""
+        now = time.monotonic()
+        if self.silent_since is None:
+            self.silent_since = now - idle.idle_ms / 1000
+        left = GOODBYE_AFTER_MS - round((now - self.silent_since) * 1000)
+        if left > 500 and (self.cut or not self.reminders) and self.reminders < MAX_REMINDERS:
+            self.cut = False
+            self.reminders += 1
+            say = self.engine.reminder(self.counter)
+            self._tune(left)
+            async for speech in self._speak(session, say):
                 yield speech
+            return
+        if left > 500:  # too early for the goodbye: wait for the rest
+            self.cut = False
+            self.asked.pop("idle", None)
+            self._tune(left)
             return
         async for speech in self._speak(session, compose(self.counter.language, [], "goodbye")):
             yield speech
@@ -238,6 +305,7 @@ class KiranaBrain(Brain):
         session.dispatch(Caption(who="agent", text=say.screen))
         start = SpeechStart()
         yield start
+        self.speech_of[start.speech_id] = self.sentences
         if turn:
             self.spoken_turns[start.speech_id] = turn
         for chunk in chunks(say.voice):
@@ -250,6 +318,16 @@ class KiranaBrain(Brain):
         turn = self.spoken_turns.pop(fin.speech_id, None)
         if turn and fin.interrupted:
             turn["heard"] = False
+        # The greeting is not in speech_of. A reply from before the customer's last sentence is not waiting for an answer.
+        said_after = self.speech_of.pop(fin.speech_id, 0)
+        if fin.interrupted and said_after == self.sentences:
+            self._cut_off()
+
+    def _cut_off(self) -> None:
+        """Somebody talked over her, or it was only noise. If no sentence follows soon, on_user_idle asks again."""
+        self.cut = True
+        if self.reminders < MAX_REMINDERS:
+            self._tune(CUT_IDLE_MS)
 
     # ---------- the page ----------
 
@@ -275,6 +353,21 @@ class KiranaBrain(Brain):
             self.session.report_step(step)
         except (ValueError, Unsupported):  # a button tap belongs to no turn
             pass
+
+
+def _patience() -> int | None:
+    """STT_PATIENCE, 0 to 10, or None: then it changes during the call."""
+    value = (os.getenv("STT_PATIENCE") or "").strip()
+    if value.isdigit() and int(value) <= 10:
+        return int(value)
+    if value:
+        logger.error("STT_PATIENCE must be a whole number from 0 to 10; not used")
+    return None
+
+
+def _ack() -> bool:
+    """Voqalize's own "let me check" before a reply. Off: our replies start quickly, and she would say two things."""
+    return (os.getenv("VOICE_ACK") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _customer_id(init: dict) -> int:

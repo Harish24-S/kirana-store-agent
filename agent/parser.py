@@ -53,7 +53,7 @@ class Item(BaseModel):
     qty: int | float = Field(default=1, ge=0, le=1000)
     unit: Literal["kg", "g", "l", "ml", "dozen", "pack"] | None = None  # pack: only the engine sets it
     action: Literal["add", "remove", "set"] = "add"
-    ref: Literal["last_time", "usual"] | None = None
+    ref: Literal["last_time", "usual", "weekly"] | None = None  # weekly: only from the rules
 
     @field_validator("say")
     @classmethod
@@ -67,10 +67,18 @@ class Item(BaseModel):
 
 
 class Turn(BaseModel):
-    intent: Literal["order", "change", "confirm", "cancel", "ask", "store", "greeting", "other"]
+    intent: Literal["order", "change", "confirm", "cancel", "ask", "store", "greeting", "other",
+                    # only from the rules (quick_parse):
+                    "done", "repeat", "wait", "discount", "pay",  # "bas", "phir se bolo", "ruko", "discount milega", "UPI chalega"
+                    "recall",  # "pichli baar kya liya tha"
+                    "browse",  # "kaun sa biscuit hai"
+                    "another",  # "koi aur doodh dikhao": a different one instead
+                    "insist",  # "amul hi chahiye"
+                    "replace"]  # "yeh nahi, nandini de do"; item qty 0 = as many as before
     lang: Literal["hi", "en"] = "hi"
     items: list[Item] = Field(default_factory=list, max_length=30)
     store_topic: Literal["sales", "low_stock", "reorders", "due_today", "missed"] | None = None
+    how: Literal["give", "show", "ask"] | None = None  # for "another": "de do", "dikhao" or only a question
 
 
 @dataclass
@@ -155,12 +163,19 @@ REMOVE = _phrases("hata do,hata dijiye,hata dena,hatao,hata,nikal do,nikaal do,n
 SET = _phrases("kar do,kardo,kar dijiye,kar dena,make it,make,change to,change,sirf,only,कर दो,कर दीजिए,कर देना,सिर्फ,सिर्फ़")
 LAST_TIME = _phrases("pichli baar,pichhli baar,pichle baar,last time,last wala,wahi wala,wahi wali,wahi,woh wala,woh wali,wo wala,"
                      "wo wali,vo wala,same,पिछली बार,पिछले बार,वही वाला,वही वाली,वही,वो वाला,वो वाली,वह वाला")
-USUAL = _phrases("usual,hamesha wala,hamesha wali,hamesha,roz wala,roz wali,हमेशा वाला,हमेशा वाली,हमेशा,रोज़ वाला,रोज़ वाली")
+USUAL = _phrases("usual,hamesha wala,hamesha wali,hamesha,roz wala,roz wali,har roz,har baar,every time,"
+                 "हमेशा वाला,हमेशा वाली,हमेशा,रोज़ वाला,रोज़ वाली,हर रोज़,हर बार,यूज़ुअल,यूजुअल")
+_DAYS = ("sunday sundays itvaar itwaar itwar ravivar raviwar monday somvaar somvar tuesday mangalvaar mangalvar wednesday budhvaar budhvar "
+         "thursday guruvaar guruvar friday shukravaar shukravar saturday shanivaar shanivar hafte week weekend "
+         "संडे सन्डे इतवार रविवार मंडे मन्डे सोमवार ट्यूज़डे मंगलवार वेडनेसडे बुधवार थर्सडे गुरुवार फ्राइडे शुक्रवार सैटरडे शनिवार हफ्ते हफ़्ते वीक वीकेंड").split()
+WEEKLY = _phrases(",".join(f"{every} {d}" for d in _DAYS for every in ("har", "every", "हर")))  # "jo har Sunday leta hoon"
 MISHEARD = _words("महंगी महँगी मेहंगी मेहँगी mahangi mahngi mehngi mehangi")  # "expensive": with a number before it, it was "maggi"
 NOISE = _words("mujhe mujhko humein hume mereko ko ka ki ke wala wali wale woh wo vo jo liya li lia tha thi the hai hain bhi aur "
+               "mera mere main mai hamara hamari apna apni yeh ye yah lete "
                "zara kya ek-dam packet packets pack pouch piece pieces pcs of some i we from in it my bill me lena leta leti hoon hu "
                "kal aaj par lekin wahan se phir "
                "मुझे हमें क्या को का की के वाला वाली वाले वो वह जो लिया ली था थी है हैं भी और ज़रा पैकेट पैक पाउच पीस लेना लेता लेती हूँ "
+               "मेरा मेरी मेरे मैं हमारा हमारी अपना अपनी यह ये लेते हूं "
                "बिल में से फिर पर लेकिन") | FILLER
 MORE = _phrases("more,another,extra,bhi,aur,मोर,भी,और")
 QUESTION = _words("kya kitna kitne kitni kab kahan kaun kyun price rate daam what how when where who "
@@ -190,6 +205,63 @@ NOT_ASKING = _words(
     "टाइम बजे नाम हाल गर्मी ठंड ठंडी बारिश मौसम दुकान खुला खुली बंद डिस्काउंट ऑफर डिलीवरी उधार खाता कार्ड कैश छुट्टा खुल्ला घर ग्राहक लोग "
     "मुझे हमें मेरा मेरी मेरे मैं हम यह ये वो वह इसका उसका इसकी उसकी यही कुछ सब इतना इतने लेना लेनी लेने खाना पीना बनाना जाना करना खरीदना "
     "मंगवाना लूँगा") | MISHEARD
+# ---------- sentences that are not orders: answered without an LLM ----------
+DONE = _phrases("bas itna hi,bas itna,itna hi,bas ho gaya,ho gaya,ho gaya bas,bas bas,aur kuch nahi chahiye,aur kuch nahi,aur kuch nahin,"
+                "kuch aur nahi chahiye,kuch aur nahi,aur nahi chahiye,nothing else,nothing more,that s all,that s it,that is all,that will be all,"
+                "बस इतना ही,बस इतना,इतना ही,बस हो गया,हो गया,बस बस,और कुछ नहीं चाहिए,और कुछ नहीं,कुछ और नहीं चाहिए,कुछ और नहीं,और नहीं चाहिए")
+KAR_DO = _phrases("kar do,kardo,kar dijiye,कर दो,कर दीजिए")
+THANKS = _phrases("shukriya,dhanyavaad,dhanyavad,thank you,thanks,शुक्रिया,धन्यवाद,थैंक यू,थैंक्स")
+REPEAT = _phrases("kya,kya bola,kya bole,kya boli,kya kaha,kya kahaa,kya bol rahi ho,phir se,phir se bolo,phir se boliye,phir bolo,phirse bolo,phirse,fir se,"
+                  "fir se bolo,firse bolo,dobara,dobara bolo,dobara boliye,dubara,dubara bolo,ek baar phir,ek baar phir bolo,ek baar aur bolo,ek baar phir se bolo,"
+                  "repeat,repeat karo,samajh nahi aaya,samjha nahi,samjhi nahi,sunai nahi diya,suna nahi,what,what did you say,say that again,"
+                  "say it again,say again,come again,pardon,can you repeat,"
+                  "क्या,क्या बोला,क्या बोली,क्या बोले,क्या कहा,फिर से,फिर से बोलो,फिर से बोलिए,फिर से बोलिये,फिर बोलो,दोबारा,दोबारा बोलो,दोबारा बोलिए,"
+                  "दुबारा,दुबारा बोलो,एक बार फिर,एक बार फिर बोलो,एक बार फिर से बोलो,एक बार और बोलो,रिपीट,रिपीट करो,समझ नहीं आया,समझा नहीं,समझी नहीं,सुनाई नहीं दिया,सुना नहीं")
+WAIT = _phrases("thoda ruko,ruko zara,zara ruko,ruko,rukiye,rukna,ruk jao,ruk jaiye,ruk,ek minute ruko,ek minute,ek minat,ek min,ek second,ek sec,wait,hold on,hang on,"
+                "one minute,one second,one sec,just a minute,just a second,kuch aur,something else,"
+                "थोड़ा रुको,रुको ज़रा,ज़रा रुको,रुको,रुकिए,रुकिये,रुकना,रुक जाओ,रुक जाइए,रुक,एक मिनट,एक मिनिट,एक सेकंड,एक सेकेंड,वेट,होल्ड ऑन,वन मिनट,वन सेकंड,कुछ और")
+DISCOUNT = _phrases("discount,concession,chhoot,chhut,offer,offers,sasta,sasti,saste,mehnga,mahanga,cheaper,too expensive,expensive,reduce the price,"
+                    "kam karo,kam kar do,kam kijiye,kam kar dijiye,kam karna,kam lagao,kam mein de do,kam mein do,"
+                    "डिस्काउंट,छूट,ऑफर,सस्ता,सस्ती,सस्ते,महंगा,महँगा,कम करो,कम कर दो,कम कीजिए,कम कर दीजिए,कम करना,कम लगाओ,कम में दे दो,कम में दो")
+CHEAP = _words("sasta sasti saste cheap सस्ता सस्ती सस्ते")  # "sasta biscuit dikhao" is a question about biscuits
+DISCOUNT_WORDS = _words("discount concession chhoot chhut offer offers डिस्काउंट छूट ऑफर")
+PAY = _phrases("upi,u p i,bhim,gpay,g pay,google pay,phonepe,phone pe,paytm,card,credit card,debit card,cash,online payment,online,payment,pay,"
+               "qr code,qr,scan,udhaar,udhar,khata,nakad,"
+               "यूपीआई,यू पी आई,जीपे,जी पे,गूगल पे,फोनपे,फोन पे,पेटीएम,कार्ड,क्रेडिट कार्ड,डेबिट कार्ड,कैश,ऑनलाइन,पेमेंट,पे,क्यूआर,स्कैन,उधार,खाता,नकद")
+# Words around these that say nothing more. A sentence with any other word is not (only) about this.
+AROUND = _words("thoda thodi thode kuch koi kuchh price rate daam paisa paise rupaye itna itne zyada jyada bahut bohot sa si se sakta sakti sakte "
+                "doge dogi denge dena dijiye karo karna karoge karogi karenge kijiye kar loge logi lenge lete leti le lo lijiye de do du doon dun hoga hogi "
+                "can could will you your any give make it the this that is are do does accept take on by through with for to "
+                "थोड़ा थोड़ी थोड़े कुछ कोई दाम रेट पैसा पैसे रुपये इतना इतने ज़्यादा बहुत सा सी सकता सकती सकते दोगे दोगी देंगे देना दीजिए करो करना करोगे "
+                "करोगी करेंगे कीजिए कर लोगे लोगी लेंगे लेते लेती ले लो लीजिए दे दो दूँ होगा होगी")
+LAST_VISIT = _phrases("pichli baar,pichhli baar,pichle baar,last time,pichla order,pichhla order,last order,pichle hafte,pichli dafa,"
+                      "पिछली बार,पिछले बार,पिछला ऑर्डर,लास्ट टाइम,लास्ट ऑर्डर,पिछले हफ्ते,पिछली दफा")
+TELL = _words("kya what batao bataiye क्या बताओ बताइए")
+TOOK = _words("meri liya liye li lia le gaya gayi kharida kharide khareeda mangaya mangwaya order saamaan samaan saman tha the thi batao bataiye "
+              "did i buy bought get got take have had was were my in tell me "
+              "लिया लिये लिए ली ले गया गई खरीदा खरीदे मंगाया मंगवाया ऑर्डर सामान था थे थी बताओ बताइए")
+OTHER_ONE = _phrases("koi aur wala,koi aur wali,koi aur,koi doosra,koi dusra,koi doosri,koi dusri,aur koi,aur kaun sa,aur kaunsa,aur kaun si,doosra wala,doosri wali,"
+                     "dusra wala,dusri wali,doosra,dusra,doosri,dusri,doosre,dusre,koi alag,alag wala,some other,any other,a different,different,other one,another one,"
+                     "another brand,other brand,other,"
+                     "कोई और वाला,कोई और वाली,कोई और,कोई दूसरा,कोई दूसरी,और कोई,और कौन सा,और कौन सी,दूसरा वाला,दूसरी वाली,दूसरा,दूसरी,दूसरे,कोई अलग,अलग वाला,डिफरेंट")
+SHOW_ME = _phrases("dikhao,dikha do,dikhaiye,dikhana,dikha dijiye,show me,show,दिखाओ,दिखा दो,दिखाइए,दिखाइये,दिखाना,दिखा दीजिए")
+WHICH = [*SHOW_ME, *_phrases("kaun kaun sa,kaun kaun se,kaun kaun si,kaun sa,kaun si,kaun se,kaunsa,kaunsi,kaunse,konsa,konsi,konse,kon sa,kon si,kya kya,which all,which,"
+                             "what kind of,what,कौन कौन सा,कौन कौन से,कौन कौन सी,कौन सा,कौन सी,कौन से,कौनसा,कौनसी,कौनसे,क्या क्या")]
+THIS_NOT = _phrases(",".join(f"{this} {no}" for this in ("yeh", "ye", "yah", "yeh wala", "ye wala", "yeh wali", "ye wali", "isko", "ise")
+                             for no in ("nahi chahiye", "nahin chahiye", "nahi", "nahin", "mat do", "mat dena", "mat", "hata do", "hatao"))
+                    + "," + ",".join(f"{this} {no}" for this in ("यह", "ये", "यह वाला", "ये वाला", "यह वाली", "ये वाली", "इसको", "इसे")
+                                     for no in ("नहीं चाहिए", "नहीं", "मत दो", "मत देना", "मत", "हटा दो", "हटाओ"))
+                    + ",iski jagah,iske badle,instead of this,instead,not this one,not this,इसकी जगह,इसके बदले")
+NOT_WANTED = _phrases("nahi chahiye,nahin chahiye,nahi lena,mat dena,mat do,नहीं चाहिए,नहीं लेना,मत देना,मत दो")
+ONLY_THAT = _words("hi ही")  # "amul hi chahiye"
+# Everyday words: never "X is not sold here"
+ORDINARY = NOT_ASKING | QUESTION | AROUND | TOOK | {w for ps in (DONE, THANKS, REPEAT, WAIT, DISCOUNT, PAY, OTHER_ONE, WHICH, WEEKLY, USUAL, LAST_TIME)
+                                                    for p in ps for w in p} | _words(
+    "har kal parso subah shaam raat din roz abhi baad pehle sunao gaana kahani joke madad help achhe theek bye alvida chalo chalta chalti jaldi der "
+    "pata nahin maloom samajh bolna bol raha rahi rahe ho hota hoti hona tum aap tera teri tumhara naam kaisa kaisi kaise aisa waisa sach jhooth "
+    "milake milakar dunga dungi denge stock ready khatam again today tomorrow morning evening know think want need good bye robot computer "
+    "मिलाके मिलाकर दूँगा दूँगी स्टॉक रेडी खत्म हर कल परसों सुबह शाम रात दिन रोज़ अभी बाद पहले सुनाओ गाना कहानी मदद अच्छे ठीक बाय अलविदा चलो चलता चलती जल्दी देर पता मालूम समझ बोलना बोल "
+    "रहा रही रहे हो होता होती होना तुम आप तेरा तेरी तुम्हारा नाम कैसा कैसी कैसे ऐसा वैसा सच झूठ") - _words("good रोटी")
 STORE = [(topic, _phrases(p)) for topic, p in [
     ("due_today", "kaun aayega,kaun aane wala,kaun aa raha,due today,who is coming,कौन आएगा,कौन आने वाला,कौन आ रहा"),
     ("missed", "missed,miss hua,miss hui,nahi mila,nahi de paye,khali haath,मिस,नहीं मिला,नहीं दे पाए,खाली हाथ"),
@@ -198,7 +270,7 @@ STORE = [(topic, _phrases(p)) for topic, p in [
                   "स्टॉक कम,कम स्टॉक,लो स्टॉक,क्या खत्म,क्या कम"),
     ("sales", "bikri,sale,sales,kamai,kitna becha,kitna bika,galla,बिक्री,सेल,कमाई,कितना बेचा,कितना बिका,गल्ला"),
 ]]
-ENGLISH = _words("i we want need please give me get the and add remove take can could have would like my what how is are make it "
+ENGLISH = _words("any which show i we want need please give me get the and add remove take can could have would like my what how is are make it "
                  "last time some of two three four five six ten yes no cancel order hello same usual only who when")
 HINGLISH = (_words("bhaiya bhai didi behenji bahenji behanji ji haan nahi aur hai hain wala wali woh do teen char chaar paanch ek dena chahiye hata nikal kar de "
                    "ka ki ke ko kya pichli baar liya tha mujhe aadha kilo darjan kitna kitni aaj doodh ande cheeni chawal sabun biskut"))
@@ -319,12 +391,26 @@ def detect_lang(text: str) -> str:
 
 # ---------- step A: no LLM ----------
 
-def quick_parse(text: str) -> Turn | None:
-    """Confirm, cancel, a bare "nahi", a greeting or only filler. None = the sentence says more than that."""
+def _enough(tokens: list[str]) -> bool:
+    """"bas kar do": stop, not yes."""
+    return any(w in ("bas", "बस") for w in tokens) and _only(tokens, KAR_DO)
+
+
+def quick_parse(text: str, bill_items: list[str] = ()) -> Turn | None:
+    """Everything that is never an LLM call: confirm, cancel, a bare "nahi", a greeting, filler, small talk about the order
+    ("bas", "UPI chalega", "koi aur doodh dikhao") and questions about a product. None = the sentence says more than that."""
     tokens = _tokens(text)
     while len(tokens) > 2 and tokens[-1] == tokens[-2] and tokens[-1] in ("do", "दो") and tokens[-3] in ("kar", "कर"):
         tokens.pop()  # "haan kar do do": the recogniser doubled the last word. "Make it two" is "do kar do"
     lang = detect_lang(text)
+    no = [[w] for w in NOT]
+    bare_bas = any(w in ("bas", "बस") for w in tokens) and all(w in FILLER or w in NOT for w in _take(tokens, THANKS)[0])
+    if bare_bas or _enough(tokens) or _only(tokens, DONE, [*CONFIRM, *THANKS, *no]):  # "haan bas" confirms, "haan bas itna hi" asks once more
+        return Turn(intent="done", lang=lang)
+    if _only(tokens, REPEAT):
+        return Turn(intent="repeat", lang=lang)
+    if _only(tokens, WAIT, [*CONFIRM, *no]):
+        return Turn(intent="wait", lang=lang)
     if _only(tokens, CANCEL, CANCEL_FILLER):  # first: "haan cancel kar do" has confirm words too
         return Turn(intent="cancel", lang=lang)
     if _only(tokens, CONFIRM):
@@ -334,8 +420,91 @@ def quick_parse(text: str) -> Turn | None:
     rest = [w for w in _take(_take(tokens, CHATTER)[0], CONFIRM)[0] if w not in NOT]
     if _only(tokens, NEGATION, CONFIRM) or all(w in NOISE for w in rest):  # "haan, ruko" too: never confirm on that
         return Turn(intent="other", lang=lang)
+    if special := _special(text, tokens, bill_items):
+        special.lang = lang
+        return special
     if asked := ask_items(text):
         return Turn(intent="ask", lang=lang, items=[Item(say=say) for say in asked])
+    return None
+
+
+def _left(tokens: list[str], *phrases: list[list[str]], drop: set[str] = frozenset()) -> list[str]:
+    """The words that say something, after taking these phrases away. A "do" at the end is "give", not 2."""
+    for p in phrases:
+        tokens = _take(tokens, p)[0]
+    if tokens and tokens[-1] in ("do", "दो"):
+        tokens = tokens[:-1]
+    return [w for w in tokens if w not in NOISE and w not in drop]
+
+
+def _item_words(words: list[str]) -> bool:
+    """1 to 4 words that can be a product: no amount, no "nahi", not an everyday word."""
+    return 1 <= len(words) <= 4 and not any(_number(w) is not None and w not in PAV or w in NOT or w in UNITS for w in words) \
+        and not all(w in ORDINARY for w in words)
+
+
+def _special(text: str, tokens: list[str], bill_items: list[str]) -> Turn | None:
+    """Sentences that used to be read as an order for a strange product."""
+    chatter = [p for p in CHATTER if p not in TOTAL]
+    gives, asks = _has(tokens, GIVE) or tokens[-1] in ("do", "दो"), _has(tokens, ASKING)
+
+    # "discount milega?", "thoda kam karo", "UPI chalega?"
+    numbers = any(_number(w) is not None and w not in ("a", "an", "ek", "एक") for w in _left(tokens, DISCOUNT, GIVE, SET))
+    rest = _left(tokens, PAY, ASKING, GIVE, CONFIRM, chatter, drop=AROUND | QUESTION)
+    if _has(tokens, PAY) and not rest:
+        return Turn(intent="pay")
+    rest = _left(tokens, DISCOUNT, ASKING, GIVE, CONFIRM, chatter, drop=AROUND | QUESTION)
+    about_item = len(rest) <= 2 and not gives and any(w in DISCOUNT_WORDS for w in tokens)  # "maggi pe discount milega"
+    if _has(tokens, DISCOUNT) and not numbers and (not rest or about_item):
+        return Turn(intent="discount")
+
+    # "pichli baar kya liya tha?"
+    asked_what = any(w in TELL for w in tokens)
+    if asked_what and not _has(tokens, GIVE) and (_has(tokens, LAST_VISIT) or _has(tokens, WEEKLY)) \
+            and not _left(tokens, LAST_VISIT, WEEKLY, chatter, drop=TOOK | QUESTION):
+        return Turn(intent="recall")
+
+    # "jo har Sunday leta hoon wo de do", "mera usual de do": no item is named
+    if not asked_what and (_has(tokens, WEEKLY) or _has(tokens, USUAL)) \
+            and not _left(tokens, WEEKLY, USUAL, LAST_TIME, GIVE, CONFIRM, chatter, drop=TOOK):
+        return Turn(intent="order", items=[Item(ref="weekly" if _has(tokens, WEEKLY) else "usual")])
+
+    # "koi aur doodh dikhao", "doosra doodh de do", "yeh nahi, doosra"
+    if _has(tokens, OTHER_ONE):
+        rest = _left(tokens, THIS_NOT, OTHER_ONE, SHOW_ME, GIVE, ASKING, ASK_AROUND, chatter, CONFIRM)
+        if not rest or _item_words(rest):
+            how = "give" if gives else "show" if _has(tokens, SHOW_ME) or not asks and tokens[-1] not in HAI else "ask"
+            return Turn(intent="another", how=how, items=[Item(say=" ".join(rest))] if rest else [])
+
+    # "yeh nahi, nandini de do"
+    after, this_not = _take(tokens, THIS_NOT)
+    if this_not and not _has(after, REMOVE):
+        words = _take(_take(after, GIVE)[0], chatter)[0]
+        pairs = _pairs(words[:-1] if words and words[-1] in ("do", "दो") and len(words) > 1 else words)
+        if len(pairs) == 1 and _item_words(pairs[0][0]):
+            words, n, unit = pairs[0]
+            return Turn(intent="replace", items=[Item(say=" ".join(words), qty=n or 0, unit=unit)])
+
+    # "amul hi chahiye"
+    at = next((i for i, w in enumerate(tokens) if w in ONLY_THAT), None)
+    if at and gives and not _left(tokens[at + 1 :], GIVE, CONFIRM, drop=AROUND):
+        rest = _left(tokens[:at], chatter, CONFIRM)
+        if _item_words(rest):
+            return Turn(intent="insist", items=[Item(say=" ".join(rest))])
+
+    # "yeh nahi chahiye", "mother dairy nahi chahiye" with a bill open
+    if bill_items and this_not and _has(tokens, NOT_WANTED) and not _left(after, chatter, CONFIRM):
+        return Turn(intent="change", items=[Item(qty=0, action="remove")])
+    for p in NOT_WANTED:
+        if bill_items and tokens[-len(p) :] == p and _item_words(rest := _left(tokens[: -len(p)], chatter, CONFIRM)) \
+                and not any(w in ("aur", "and", "और") for w in tokens) and not _has(tokens[: -len(p)], [*GIVE, *REMOVE, *LAST_TIME]):
+            return Turn(intent="change", items=[Item(say=" ".join(rest), qty=0, action="remove")])
+
+    # "kaun sa biscuit hai?", "biscuit dikhao"
+    if _has(tokens, WHICH) and not _has(tokens, GIVE) and not _has(tokens, HOW_MUCH) and not any(w in NOT_ASKING - NOISE - CHEAP for w in tokens) and not any(_has(tokens, p) for _, p in STORE):
+        rest = _left(tokens, WHICH, ASKING, ASK_AROUND, chatter, CONFIRM, drop=CHEAP)
+        if _item_words(rest) and not any(w in QUESTION for w in rest):
+            return Turn(intent="browse", items=[Item(say=" ".join(rest))])
     return None
 
 
@@ -380,13 +549,13 @@ OFFER_AROUND = _phrases("i ll take,i will take,le lo,lelo,le lunga,le loonga,sur
 
 def offer_answer(text: str) -> Item | None:
     """The answer to "Kitne doon?": an Item without a name, qty 0 = no. None = the sentence is about something else.
-    "haan", "de do" -> 1; "do de do" -> 2; "aadha kilo" -> 0.5 kg."""
+    "haan", "de do" -> 1 with ref "usual" (no number said: as many as was offered); "do de do" -> 2; "aadha kilo" -> 0.5 kg."""
     tokens = _tokens(text)
     while len(tokens) > 2 and tokens[-1] == tokens[-2] and tokens[-1] in ("do", "दो") and tokens[-3] in ("kar", "कर", "de", "दे"):
         tokens.pop()  # a doubled "do", see quick_parse
-    if any(w in ABOUT_BILL for w in tokens):
+    if any(w in ABOUT_BILL for w in tokens) or _enough(tokens):
         return None
-    if _only(tokens, DECLINE, CONFIRM):
+    if _only(tokens, DECLINE, [*CONFIRM, *_phrases("yeh,ye,wo,woh,यह,ये,वो")]):
         return Item(qty=0)
     numbers, units, said_yes = [], [], False
     for phrases in (OFFER_AROUND, GIVE, CONFIRM):
@@ -401,7 +570,7 @@ def offer_answer(text: str) -> Item | None:
             return None
     if len(numbers) > 1 or len(units) > len(numbers) or not (numbers or said_yes) or numbers and not 0 < numbers[0] <= 1000:
         return None
-    return Item(qty=numbers[0] if numbers else 1, unit=units[0] if units else None)
+    return Item(qty=numbers[0] if numbers else 1, unit=units[0] if units else None, ref=None if numbers else "usual")
 
 
 _CHATTER_ROMAN = sorted({tuple(romanise(" ".join(p)).split()) for p in [*CHATTER, *CONFIRM, *([w] for w in NOT | FILLER if w not in ("ji", norm("जी")))]},
@@ -409,10 +578,15 @@ _CHATTER_ROMAN = sorted({tuple(romanise(" ".join(p)).split()) for p in [*CHATTER
 _NOT_ITEM = {romanise(w) for w in NOISE | set(NUMBERS) | {p[0] for p in MORE}} - {"paav", "pav", "pao", ""}  # pav is bread
 
 
+_ORDINARY_ROMAN = {romanise(w) for w in ORDINARY} | _NOT_ITEM
+_BEFORE_ITEM = {romanise(w) for w in "mera mere koi kuch apna apni hamara yeh ye मेरा मेरे कोई कुछ अपना अपनी हमारा यह ये".split()}
+
+
 def without_chatter(say: str) -> str:
-    """The item words of a `say`, without chatter around them; "" if chatter and numbers are all there is."""
-    words = _take(say.split(), [list(p) for p in _CHATTER_ROMAN])[0]
-    return "" if all(w in _NOT_ITEM or _number(w) is not None and w not in PAV for w in words) else " ".join(words)
+    """The item words of a `say`, without chatter around them; "" if chatter, numbers and everyday words ("mera", "ho gaya")
+    are all there is."""
+    words = [w for w in _take(say.split(), [list(p) for p in _CHATTER_ROMAN])[0] if w not in _BEFORE_ITEM]
+    return "" if all(w in _ORDINARY_ROMAN or _number(w) is not None and w not in PAV for w in words) else " ".join(words)
 
 
 # ---------- step C: rules ----------
@@ -450,7 +624,7 @@ def _clauses(segments: list[list[str]]) -> list[tuple[list[str], bool, bool]]:
     this was turned down, this corrects something said before)."""
     out, correcting = [], False
     for seg in segments:
-        for phrases, mark in ((LAST_TIME, LAST_), (USUAL, USUAL_), (REMOVE, REMOVE_), (GIVE, GIVE_)):
+        for phrases, mark in ((LAST_TIME, LAST_), ([*WEEKLY, *USUAL], USUAL_), (REMOVE, REMOVE_), (GIVE, GIVE_)):
             seg = _take(seg, phrases, mark)[0]
         cur: list[str] = []
         for i, w in enumerate(seg):
@@ -509,7 +683,7 @@ def _pairs(tokens: list[str]) -> list[tuple[list[str], float | None, str | None]
 
 def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
     """The whole job without a model. Less clever than one: unknown words become the item."""
-    if quick := quick_parse(text):
+    if quick := quick_parse(text, bill_items):
         return quick
     lang, heard = detect_lang(text), _tokens(text)
     all_tokens = _take(heard, CHATTER)[0]
@@ -589,6 +763,7 @@ lang: en only for real English.
 "pichli baar wala biscuit, do ande de do" {"intent":"order","lang":"hi","items":[{"say":"biscuit","qty":1,"ref":"last_time"},{"say":"ande","qty":2}]}
 "sabun hata do, ek chai" {"intent":"change","lang":"hi","items":[{"say":"sabun","qty":0,"action":"remove"},{"say":"chai","qty":1}]}
 "how much did we sell today" {"intent":"store","lang":"en","items":[],"store_topic":"sales"}"""
+MODEL_INTENTS = ("order", "change", "confirm", "cancel", "ask", "store", "greeting", "other")
 PROMPT_VERSION = hashlib.sha1(SYSTEM_PROMPT.encode()).hexdigest()[:8]  # a new prompt never reads old cache entries
 
 
@@ -623,6 +798,8 @@ def read_reply(content: str | None, text: str, bill_items: list[str] = ()) -> Tu
     data = json.loads(m.group(0))
     data["items"] = [{k: v for k, v in i.items() if v is not None} for i in data.get("items") or []]
     turn = Turn.model_validate({k: v for k, v in data.items() if v is not None})
+    if turn.intent not in MODEL_INTENTS:
+        raise ValueError(f"intent {turn.intent} is not for models")
     # Cheap checks that do not need a model
     if DEVANAGARI.search(text):
         turn.lang = "hi"
@@ -676,7 +853,7 @@ class Parser:
         def result(turn: Turn, source: str, **kw) -> ParseResult:
             return ParseResult(turn, source, ms=round((time.perf_counter() - t0) * 1000), **kw)
 
-        if quick := quick_parse(text):
+        if quick := quick_parse(text, bill_items):
             return result(quick, "rules")
         if (os.getenv("PARSER_MODE") or "auto").lower() == "rules":
             return result(rule_parse(text, bill_items), "rules")

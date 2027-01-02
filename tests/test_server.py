@@ -75,7 +75,7 @@ def test_bootstrap_without_voice_and_without_phone_numbers(client):
 
 def test_session_greets_like_a_call(client):
     body = client.post("/api/session", json={"customer_id": 1}).json()
-    assert body["say"]["voice"] == "नमस्ते रोहन जी, आज क्या दे दूँ?"
+    assert body["say"]["voice"] == "नमस्ते रोहन जी! हमेशा वाली मैगी दूँ, या कुछ और?"
     assert shown(body) == [("caption", {"who": "agent", "text": body["say"]["screen"]})]
     assert "Hello Priya" in client.post("/api/session", json={"customer_id": 2, "lang": "en"}).json()["say"]["screen"]
     assert client.post("/api/session", json={"customer_id": 0}).json()["say"]["screen"].startswith("Namaste ji")

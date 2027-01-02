@@ -354,15 +354,15 @@
  "session": {
   "session_id": "demo-session",
   "say": {
-   "voice": "नमस्ते रोहन जी, आज क्या दे दूँ?",
-   "screen": "Namaste Rohan ji, aaj kya de doon?"
+   "voice": "नमस्ते रोहन जी! हमेशा वाली मैगी दूँ, या कुछ और?",
+   "screen": "Namaste Rohan ji! Hamesha wali Maggi Noodles doon, ya kuch aur?"
   },
   "actions": [
    {
     "command": "caption",
     "payload": {
      "who": "agent",
-     "text": "Namaste Rohan ji, aaj kya de doon?"
+     "text": "Namaste Rohan ji! Hamesha wali Maggi Noodles doon, ya kuch aur?"
     }
    }
   ]

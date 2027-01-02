@@ -47,7 +47,11 @@ class Call:
         assert await self.d._wait_for(lambda: action in self.names(since)), self.names(since)
 
     def voices(self):
-        return [(r.config.tts.voice, r.config.tts.language) for r in self.d.requests]
+        return [(r.config.tts.voice, r.config.tts.language) for r in self.d.requests if r.config.tts]
+
+    def tuned(self, since=0):
+        """[(idle ms, patience)] asked for, None = left alone."""
+        return [(r.config.idle and r.config.idle.timeout_ms, r.config.stt and r.config.stt.patience) for r in self.d.requests[since:]]
 
     def ended(self):
         return any(isinstance(r.frame, EndFrame) for r in self.d.log)
@@ -89,8 +93,8 @@ async def server(engine):
 # ---------- the greeting ----------
 
 @pytest.mark.parametrize("init,voice,screen,lang", [
-    ({"customer_id": 1}, "नमस्ते रोहन जी, आज क्या दे दूँ?", "Namaste Rohan ji, aaj kya de doon?", "hi"),
-    (None, "नमस्ते रोहन जी, आज क्या दे दूँ?", "Namaste Rohan ji, aaj kya de doon?", "hi"),  # the Playground sends nothing
+    ({"customer_id": 1}, "नमस्ते रोहन जी! हमेशा वाली मैगी दूँ, या कुछ और?", "Namaste Rohan ji! Hamesha wali Maggi Noodles doon, ya kuch aur?", "hi"),
+    (None, "नमस्ते रोहन जी! हमेशा वाली मैगी दूँ, या कुछ और?", "Namaste Rohan ji! Hamesha wali Maggi Noodles doon, ya kuch aur?", "hi"),  # the Playground sends nothing
     ({"customer_id": 999}, "नमस्ते जी, आज क्या दे दूँ?", "Namaste ji, aaj kya de doon?", "hi"),
     ({"customer_id": "x"}, "नमस्ते जी, आज क्या दे दूँ?", "Namaste ji, aaj kya de doon?", "hi"),
     ({"customer_id": 2, "lang": "en"}, "Hello Priya, what can I get you today?", "Hello Priya, what can I get you today?", "en"),
@@ -100,7 +104,8 @@ def test_greeting(init, voice, screen, lang):
         assert greeting.text == voice and c.shown() == [("caption", {"who": "agent", "text": screen})]
         assert c.voices() == [("aurivox-1/ananya", lang)]
         (first,) = c.d.requests
-        assert list(first.config.stt.languages) == ["hi", "en"] and first.config.idle.timeout_ms == 20000
+        assert list(first.config.stt.languages) == ["hi", "en"] and first.config.idle.timeout_ms == 8000
+        assert (first.config.stt.patience, first.config.ack.enabled, first.config.late.after_ms) == (5, False, 6000)
 
     call(story, init)
 
@@ -241,14 +246,156 @@ def test_taps_change_the_bill_without_speech(pid):
 
 # ---------- silence and time ----------
 
-def test_idle_without_and_with_a_bill_then_goodbye():
+class Clock:
+    """time.monotonic for the brain, moved by the test."""
+
+    def __init__(self, monkeypatch):
+        self.now = 1000.0
+        monkeypatch.setattr(B, "time", self)
+
+    def monotonic(self):
+        return self.now
+
+
+async def silence(c, clock, seconds):
+    """Nobody says anything for so long: Voqalize's idle turns, as the brain set the timer. Returns what she said."""
+    level, spoken, end = 0, [], clock.now + seconds
+    while True:
+        await asyncio.sleep(0.05)
+        wait = [idle for idle, _ in c.tuned() if idle][-1]
+        if clock.now + wait / 1000 > end or c.ended():
+            clock.now = max(clock.now, end)
+            return spoken
+        clock.now += wait / 1000
+        level += 1
+        if text := (await c.d.user_idle(level=level, idle_ms=wait)).text:
+            spoken.append(text)
+
+
+def test_a_minute_of_silence(monkeypatch):
+    """Her question once after 8 seconds, then quiet, then goodbye."""
+    clock = Clock(monkeypatch)
+
     async def story(c, _):
-        assert (await c.d.user_idle(level=1)).text == "मैं सुन रही हूँ, जो चाहिए बता दीजिए।"
-        await c.say("ek maggi dena")
-        assert (await c.d.user_idle(level=1)).text == "और कुछ, या पक्का कर दूँ?" and not c.ended()
-        assert "फिर मिलते हैं" in (await c.d.user_idle(level=2)).text
+        assert await silence(c, clock, 7) == []
+        await c.say(DEMO)
+        assert await silence(c, clock, 55) == ["कुल पचासी रुपये, पक्का कर दूँ?"] and not c.ended()
+        before = len(c.d.requests)
+        await c.say("ek bread dena")  # the minute starts again
+        assert c.tuned(before)[0][0] == 8000
+        assert await silence(c, clock, 55) == ["कुल एक सौ पच्चीस रुपये, पक्का कर दूँ?"] and not c.ended()
+        assert await silence(c, clock, 70) != []  # the goodbye
         assert await c.d._wait_for(c.ended)
-        assert [type(r.frame).__name__ for r in c.d.log[-2:]] == ["SpeechEndFrame", "EndFrame"]  # goodbye first
+        assert [type(r.frame).__name__ for r in c.d.log if type(r.frame).__name__ != "ConfigureFrame"][-2:] == ["SpeechEndFrame", "EndFrame"]
+
+    call(story)
+
+
+def test_sixty_seconds_from_the_start(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        spoken = await silence(c, clock, 61)
+        assert spoken == ["हमेशा वाली मैगी दूँ, या कुछ और?", "अच्छा जी, फिर मिलते हैं। नमस्ते!"] and clock.now >= 1060
+        assert await c.d._wait_for(c.ended)
+
+    call(story)
+
+
+def test_after_an_order_the_reminder_does_not_ask_to_confirm(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say(DEMO)
+        await c.say("haan")
+        assert await silence(c, clock, 20) == ["और कुछ चाहिए?"]
+
+    call(story)
+
+
+@pytest.mark.parametrize("cut", ["playing", "before a word"])
+def test_noise_cuts_her_off(monkeypatch, cut):
+    """Nothing follows, so after 4 seconds she asks again; a second cut gets one more try, and then she is quiet."""
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        if cut == "playing":
+            await c.d.barge_in("ek bread dena", wait_for_complete=True, heard_prefix="कुल")
+        else:
+            real = c.engine.parser.parse
+
+            async def slow(*a):
+                await asyncio.sleep(5)
+
+            c.engine.parser.parse = slow
+            await c.d.barge_in("ek bread dena", wait_for_speech=False, speak_delay=0.1)
+            c.engine.parser.parse = real
+        total = "कुल अड़सठ रुपये" if cut == "playing" else "कुल अट्ठाईस रुपये"
+        await asyncio.sleep(0.05)
+        assert [i for i, _ in c.tuned() if i][-1] == 4000
+        assert await silence(c, clock, 5) == [f"{total}, पक्का कर दूँ?"]
+        assert await silence(c, clock, 30) == [] and not c.ended()
+        await c.say("haan")
+        assert c.counter.last_order["bill"]["total"] == (68 if cut == "playing" else 28)
+
+    call(story)
+
+
+def test_noise_cuts_off_the_reminder_too(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        for _ in range(2):
+            clock.now += 8
+            turn = await c.d.user_idle(level=1, idle_ms=8000, finalize=False)
+            assert "पक्का कर दूँ" in turn.text
+            from voqalize.sdk.wire.frames import FinalizeFrame
+            await c.d._send(FinalizeFrame(speech_id=turn.units[0].speech_id, heard_text="कुल"))
+            await asyncio.sleep(0.05)
+        clock.now += 8
+        assert (await c.d.user_idle(level=1, idle_ms=8000)).text == "" and not c.ended()
+
+    call(story)
+
+
+def test_a_real_interruption_sets_the_idle_time_back():
+    async def story(c, _):
+        await c.d.barge_in("do maggi dena", wait_for_complete=True, heard_prefix="कुल")
+        await asyncio.sleep(0.05)
+        before = len(c.d.requests)
+        assert "अड़सठ" in (await c.say("ek bread dena"))[0]
+        assert c.tuned(before)[0][0] == 8000
+
+    call(story)
+
+
+# ---------- patience, acknowledgement ----------
+
+def test_patience_follows_the_question():
+    async def story(c, _):
+        assert c.tuned() == [(8000, 5)]
+        await c.say("do maggi dena")
+        await asyncio.sleep(0.05)
+        assert c.tuned()[-1] == (None, 3)
+        await c.say("bread hai kya")
+        await asyncio.sleep(0.05)
+        assert c.tuned()[-1] == (None, 5)
+
+    call(story)
+
+
+@pytest.mark.parametrize("value,first", [("8", 8), ("0", 0), ("11", 5), ("x", 5)])
+def test_stt_patience_from_env(monkeypatch, value, first):
+    monkeypatch.setenv("STT_PATIENCE", value)
+    monkeypatch.setenv("VOICE_ACK", "1")
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        await asyncio.sleep(0.05)
+        assert c.tuned() == ([(8000, first)] if first != 5 else [(8000, 5), (None, 3)])
+        assert c.d.requests[0].config.ack.enabled is True
 
     call(story)
 
@@ -273,7 +420,7 @@ def test_language_changes_after_two_turns_in_a_row():
         assert "कुल" in (await c.say("I want two Maggi", language="en"))[0]
         assert "कुल" in (await c.say("ek bread dena", language="en"))[0]  # Hinglish tagged en: starts the count again
         assert "कुल" in (await c.say("give me one bread"))[0]
-        assert "पक्का" in (await c.d.user_idle(level=1)).text
+        assert "पक्का" in (await c.d.user_idle(level=1, idle_ms=8000)).text
         assert "shall I confirm" in (await c.say("and one milk please"))[0]
         assert c.voices() == [("aurivox-1/ananya", "hi"), ("aurivox-1/ananya", "en")]
         assert "confirmed" in (await c.say("ok"))[0]

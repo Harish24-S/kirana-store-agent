@@ -147,25 +147,27 @@ def _customer_exists(customer_id: int) -> bool:
         return conn.execute("SELECT 1 FROM customers WHERE id = ?", (customer_id,)).fetchone() is not None
 
 
-def _pattern(rows: list[dict]) -> str | None:
-    """'buys X most Sundays' for the item seen most often on one weekday (at least PATTERN_MIN visits)."""
+def _weekly(rows: list[dict]) -> dict | None:
+    """The item seen most often on one weekday (at least PATTERN_MIN visits), with the quantity they usually take."""
     counts: Counter = Counter()
     for r in rows:
         day = datetime.fromisoformat(r["purchased_at"]).weekday()
-        counts[(r["name"], day)] += 1
+        counts[(r["product_id"], r["name"], day)] += 1
     if not counts:
         return None
-    (name, day), n = counts.most_common(1)[0]
+    (pid, name, day), n = counts.most_common(1)[0]
     if n < PATTERN_MIN:
         return None
-    return f"buys {name} most {WEEKDAYS[day]}s ({n} times)"
+    qty = Counter(r["qty"] for r in rows if r["product_id"] == pid).most_common(1)[0][0]  # rows are newest first: that wins a tie
+    return {"product_id": pid, "name": name, "qty": qty, "weekday": WEEKDAYS[day], "times": n}
 
 
 @mcp.tool()
 def get_purchase_history(customer_id: int, limit: int = 10) -> dict:
     """A customer's recent visits (newest first, up to `limit` visits), each {date, items: [{product_id, name, qty, price}]},
     plus usual_items (top 3 products by number of visits they were bought on) and a weekly pattern hint
-    such as "buys Maggi 2-Minute Noodles 70g most Sundays" (null if none).
+    such as "buys Maggi 2-Minute Noodles 70g most Sundays" (null if none). weekly is the same as data:
+    {product_id, name, qty (what they usually take), weekday, times}, or null.
     """
     if not _customer_exists(customer_id):
         return {"error": f"customer_id {customer_id} not found"}
@@ -186,7 +188,9 @@ def get_purchase_history(customer_id: int, limit: int = 10) -> dict:
             names[it["product_id"]] = it["name"]
     usual = [{"product_id": pid, "name": names[pid], "times": n} for pid, n in freq.most_common(3)]
 
-    return {"customer_id": customer_id, "visits": recent, "usual_items": usual, "pattern": _pattern(rows)}
+    weekly = _weekly(rows)
+    pattern = f"buys {weekly['name']} most {weekly['weekday']}s ({weekly['times']} times)" if weekly else None
+    return {"customer_id": customer_id, "visits": recent, "usual_items": usual, "pattern": pattern, "weekly": weekly}
 
 
 def _category_vocab() -> dict[str, str]:

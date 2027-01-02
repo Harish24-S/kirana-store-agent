@@ -82,7 +82,7 @@ test("a session that is over starts again for the same customer", async ({ page 
   await start(page);
   await say(page, DEMO);
   await page.getByRole("button", { name: "Start again" }).click();
-  await expect(page.locator(".reply")).toHaveText("Namaste Rohan ji, aaj kya de doon?");
+  await expect(page.locator(".reply")).toHaveText("Namaste Rohan ji! Hamesha wali Maggi Noodles doon, ya kuch aur?");
 });
 
 test("offline is said, and M shows the calls but not while typing", async ({ page, context }) => {

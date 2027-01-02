@@ -13,6 +13,7 @@ DEVANAGARI = re.compile("[\u0900-\u097f]")
 AMUL = {"name": "Amul Taaza Milk 500ml", "spoken_hi": "अमूल दूध"}
 MOTHER = {"name": "Mother Dairy Toned Milk 500ml", "spoken_hi": "मदर डेयरी दूध"}
 VALUES = {"a": P(AMUL), "b": P(MOTHER), "n": N(5), "size": N(500, "ml"), "total": Rs(1285), "price": Rs(27),
+          "w": ph.Wali({"category": "noodles"}), "items": ph.Names([AMUL, MOTHER]),
           "name": Name({"name": "Rohan Sharma", "spoken_hi": "रोहन"})}
 
 

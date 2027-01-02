@@ -9,7 +9,7 @@ Hinglish (or English) with digits and ₹. Env VOICE_SCRIPT=roman speaks Hinglis
 """
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # ---------- numbers ----------
 
@@ -125,9 +125,40 @@ class Name:
 
 
 @dataclass(frozen=True)
+class Names:
+    """Two or more products in a row: "Maggi, Bread aur Lux Soap"."""
+    products: list[dict]
+
+    def voice(self, script: str) -> str:
+        return self._join([P(p).voice(script) for p in self.products], {"deva": "और", "roman": "aur", "en": "and"}[script])
+
+    def screen(self, lang: str = "hi") -> str:
+        return self._join([P(p).screen() for p in self.products], "and" if lang == "en" else "aur")
+
+    @staticmethod
+    def _join(names: list[str], last: str) -> str:
+        return f"{', '.join(names[:-1])} {last} {names[-1]}" if len(names) > 1 else names[0]
+
+
+@dataclass(frozen=True)
+class Wali:
+    """"wali" or "wala" in front of a product, as its Hindi name needs."""
+    product: dict
+    FEMININE = {"noodles", "bread", "dal", "tea", "sugar"}  # मैगी, ब्रेड, दाल, चाय, चीनी
+
+    def voice(self, script: str) -> str:
+        she = self.product.get("category") in self.FEMININE
+        return ("वाली" if she else "वाला") if script == "deva" else ("wali" if she else "wala")
+
+    def screen(self) -> str:
+        return self.voice("roman")
+
+
+@dataclass(frozen=True)
 class Say:
     voice: str
     screen: str
+    ending: str = field(default="", compare=False, repr=False)  # the key in ENDINGS
 
 
 # ---------- templates: Devanagari, Roman Hinglish, English ----------
@@ -145,6 +176,11 @@ NOTES = {  # short clauses, joined with commas into the first sentence
     "removed": ("{a} हटा दिया", "{a} hata diya", "removed {a}"),
     "set": ("{a} अब {n} हैं", "{a} ab {n} hain", "{a} is now {n}"),
     "not_on_bill": ("{a} बिल में नहीं है", "{a} bill mein nahi hai", "{a} is not on the bill"),
+    "replaced": ("{a} की जगह {b} डाल दिया", "{a} ki jagah {b} daal diya", "I put in {b} instead of {a}"),
+    "no_other": ("इसके अलावा कोई और नहीं है", "iske alawa koi aur nahi hai", "there is no other choice"),
+    "fixed_price": ("दाम फिक्स हैं", "daam fixed hain", "our prices are fixed"),
+    "pay_counter": ("पेमेंट काउंटर पर कर दीजिए", "payment counter par kar dijiye", "please pay at the counter"),
+    "last_visit": ("पिछली बार {items} लिया था", "pichli baar {items} liya tha", "last time you took {items}"),
     "more_on_screen": ("बाकी स्क्रीन पर देखिए", "baaki screen par dekhiye", "the rest is on the screen"),
 }
 ENDINGS = {  # the last sentence, or a whole reply of at most two
@@ -154,6 +190,11 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "offer_instead": ("{a} खत्म है। {b} है, {price}, दूँ?", "{a} khatam hai. {b} hai, {price}. Doon?",
                       "{a} is out of stock. We have {b}, {price}, shall I add it?"),
     "offer_these": ("दूँ?", "Doon?", "Shall I add that?"),
+    "offer_next": ("{b} है, {price}, दूँ?", "{b} hai, {price}. Doon?", "We have {b}, {price}, shall I add it?"),
+    "offer_usual": ("हमेशा {w} {a} दूँ, या कुछ और?", "Hamesha {w} {a} doon, ya kuch aur?", "Your usual {a}, or something else?"),
+    "offer_same": ("वही दे दूँ?", "Wahi de doon?", "Shall I give you the same?"),
+    "keep_it": ("{a} खत्म है। {b} रखूँ?", "{a} khatam hai. {b} rakhoon?", "{a} is out of stock. Shall I keep {b}?"),
+    "which_one": ("{items} हैं। कौन सा दूँ?", "{items} hain. Kaun sa doon?", "We have {items}. Which one would you like?"),
     "anything_else": ("और कुछ चाहिए?", "Aur kuch chahiye?", "Anything else?"),
     "confirmed": ("शुक्रिया, ऑर्डर पक्का हो गया। कुल {total} हुए।", "Shukriya, order pakka ho gaya. Kul {total} hue.",
                   "Thank you, your order is confirmed. The total is {total}."),
@@ -167,8 +208,10 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
                 "There is no open bill yet. What would you like?"),
     "greeting": ("नमस्ते! बताइए, क्या चाहिए?", "Namaste! Bataiye, kya chahiye?", "Hello! What would you like?"),
     "welcome_back": ("नमस्ते {name} जी, आज क्या दे दूँ?", "Namaste {name} ji, aaj kya de doon?", "Hello {name}, what can I get you today?"),
+    "welcome_usual": ("नमस्ते {name} जी! हमेशा {w} {a} दूँ, या कुछ और?", "Namaste {name} ji! Hamesha {w} {a} doon, ya kuch aur?",
+                      "Hello {name}! Your usual {a}, or something else?"),
     "welcome_new": ("नमस्ते जी, आज क्या दे दूँ?", "Namaste ji, aaj kya de doon?", "Hello, what can I get you today?"),
-    "idle_open": ("और कुछ, या पक्का कर दूँ?", "Aur kuch, ya pakka kar doon?", "Anything else, or shall I confirm?"),
+    "go_on": ("जी, बोलिए।", "Ji, boliye.", "Yes, go on."),
     "idle": ("मैं सुन रही हूँ, जो चाहिए बता दीजिए।", "Main sun rahi hoon, jo chahiye bata dijiye.", "I'm listening, just tell me what you need."),
     "goodbye": ("अच्छा जी, फिर मिलते हैं। नमस्ते!", "Achha ji, phir milte hain. Namaste!", "Alright, see you soon. Goodbye!"),
     "time_up": ("आज की बातचीत का समय पूरा हो गया। फिर मिलते हैं, नमस्ते!", "Aaj ki baatcheet ka samay poora ho gaya. Phir milte hain, namaste!",
@@ -184,6 +227,7 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "error": ("माफ़ कीजिए, अभी दिक्कत आ रही है। एक बार फिर बोलिए।", "Maaf kijiye, abhi dikkat aa rahi hai. Ek baar phir boliye.",
               "Sorry, something went wrong. Please say that again."),
 }
+ASKS_TO_CONFIRM = {"total_ask", "other_open"}
 LATE = {"hi": "बस एक मिनट, देख रही हूँ।", "en": "Just a moment, I'm checking."}  # Voqalize says this when a turn is slow
 MAX_SPOKEN_NOTES = 3  # the spoken reply stays short; the caption always has everything
 
@@ -193,7 +237,10 @@ def _voice_script() -> str:
 
 
 def _fill(template: tuple[str, str, str], column: int, values: dict, speak: str | None) -> str:
-    return template[column].format(**{k: v.voice(speak) if speak else v.screen() for k, v in values.items()})
+    def screen(v):
+        return v.screen("en" if column == 2 else "hi") if isinstance(v, Names) else v.screen()
+
+    return template[column].format(**{k: v.voice(speak) if speak else screen(v) for k, v in values.items()})
 
 
 def _join(clauses: list[str], ending: str, stop: str) -> str:
@@ -215,4 +262,5 @@ def compose(lang: str, notes: list[tuple[str, dict]], ending: tuple[str, dict] |
                     _fill(ENDINGS[end_key], voice_col, end_values, script), "।" if script == "deva" else "."),
         screen=_join([_fill(NOTES[k], screen_col, v, None) for k, v in notes],
                      _fill(ENDINGS[end_key], screen_col, end_values, None), "."),
+        ending=end_key,
     )

@@ -236,7 +236,8 @@ def test_in_a_call_and_after_a_silence():
         await c.say("हाँ")
         assert lines(c.counter) == {MAGGI: 2, BREAD: 1}
         await c.say("good day hai kya")
-        assert "पक्का कर दूँ" in (await c.d.user_idle(level=1)).text  # now "haan" answers this
-        assert "पक्का हो गया" in (await c.say("haan"))[0] and GOOD_DAY not in str(c.counter.last_order["bill"])
+        assert (await c.d.user_idle(level=1)).text == "हाँ, गुड डे है, तीस रुपये। कितने दूँ?"  # the open question, so "haan" takes the offer
+        await c.say("haan")
+        assert lines(c.counter) == {MAGGI: 2, BREAD: 1, GOOD_DAY: 1} and c.counter.last_order is None
 
     call(story)

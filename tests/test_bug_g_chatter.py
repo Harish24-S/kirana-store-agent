@@ -73,6 +73,9 @@ def test_removal_still_works(text):
 ])
 def test_chatter_alone_keeps_the_bill_open(text):
     bill, say = after_two_maggi(text)
+    if P.quick_parse(text).intent == "wait":
+        assert bill == {MAGGI: 2} and say.screen == "Ji, boliye."
+        return
     assert bill == {MAGGI: 2} and no_refusal(say) and "अट्ठाईस रुपये" in say.voice.replace("twenty-eight rupees", "अट्ठाईस रुपये")
 
 
@@ -104,7 +107,7 @@ def test_milk_is_not_there_then_give_bread():
 
 @pytest.mark.parametrize("text", ["haan ruko", "ok wait", "haan suno", "हाँ रुको", "yes sorry", "haan nahi", "haan kitna hua"])
 def test_yes_with_a_hesitation_never_confirms(text):
-    assert P.quick_parse(text).intent == "other"
+    assert P.quick_parse(text).intent in ("other", "wait")
 
 
 # ---------- the guard in the engine: whatever the LLM returns ----------
