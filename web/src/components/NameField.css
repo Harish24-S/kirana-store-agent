@@ -1,24 +1,25 @@
-.name-field { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 10px 10px 20px; border-radius: 20px; background: var(--paper); box-shadow: 0 0 0 3px var(--marigold); }
-.name-field label, .name-field p { flex: 1; min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.15; text-wrap: balance; }
-.name-field div { flex: none; display: flex; align-items: center; gap: 8px; }
-.name-field input { width: 210px; min-width: 0; height: 48px; padding: 0 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--paper); font-size: 20px; font-weight: 560; }
-.name-field input::placeholder { color: var(--muted); font-weight: 440; }
-.name-field input:focus-visible { outline-offset: 0; border-radius: 14px; }
-.name-field .primary, .name-field .ghost { min-height: 48px; padding: 0 18px; border-radius: 14px; font-size: 18px; white-space: nowrap; }
-.name-field .ghost { padding: 0 12px; }
+.name-field { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 9px 9px 9px 24px; border-radius: 34px; background: var(--paper); box-shadow: 0 0 0 2.5px var(--haldi), 0 18px 34px -18px var(--haldi-deep); }
+.name-field label, .name-field p { flex: 1; min-width: 0; font-size: 18px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+.name-field div { flex: none; display: flex; align-items: center; gap: 6px; }
+.name-field input { width: 210px; min-width: 0; height: 50px; padding: 0 18px; border: 0; border-radius: 25px; background: var(--page); font-size: 18px; font-weight: 550; }
+.name-field input::placeholder { color: var(--muted); font-weight: 450; }
+.name-field input:focus-visible { outline-offset: 0; border-radius: 25px; }
+.name-field .primary, .name-field .ghost { min-height: 50px; padding: 0 20px; font-size: 17px; white-space: nowrap; }
+.name-field .ghost { padding: 0 14px; }
 
 @media (max-height: 800px) and (min-width: 901px) {
-  .name-field { padding: 6px 6px 6px 16px; border-radius: 18px; }
-  .name-field label, .name-field p { font-size: 18px; }
-  .name-field input { width: 170px; height: 44px; font-size: 18px; }
-  .name-field .primary, .name-field .ghost { min-height: 44px; font-size: 17px; }
-  .is-naming .reorders li { padding-block: 6px 7px; }
-  .is-naming .reorders li p { margin: 0 0 6px; }
+  .name-field { padding: 6px 6px 6px 20px; }
+  .name-field label, .name-field p { font-size: 16px; }
+  .name-field input { width: 160px; height: 44px; }
+  .name-field .primary, .name-field .ghost { min-height: 44px; font-size: 16px; }
+  .is-naming .stock, .is-naming .reorders { padding-block: 8px; }
+  .is-naming .reorders .message { padding-block: 7px; }
+  .is-naming .reorders .message p { margin: 0 0 6px; }
 }
 @media (max-width: 900px) {
   .is-naming .reorders { display: none; } /* the bill needs the room; they come back after the answer */
-  .name-field { flex-direction: column; align-items: stretch; padding: 10px 12px; border-radius: 18px; }
-  .name-field label, .name-field p { flex: none; font-size: 18px; }
-  .name-field input { flex: 1; width: 0; height: 46px; font-size: 18px; }
-  .name-field .primary, .name-field .ghost { min-height: 46px; padding: 0 12px; }
+  .name-field { flex-direction: column; align-items: stretch; padding: 12px 14px; border-radius: 22px; }
+  .name-field label, .name-field p { flex: none; font-size: 17px; }
+  .name-field input { flex: 1; width: 0; height: 46px; }
+  .name-field .primary, .name-field .ghost { min-height: 46px; padding: 0 12px; font-size: 16px; }
 }

@@ -2,10 +2,10 @@
 .bars svg { display: block; width: 100%; outline-offset: 4px; }
 .bars .grid { stroke: var(--line); }
 .bars text { font-size: 15px; fill: var(--muted); }
-.bars text.now { fill: var(--ink); font-weight: 680; }
-.bars .bar { fill: var(--marigold); }
-.bars .bar.now { fill: var(--brinjal); }
-.bars .bar.on { filter: brightness(0.9); }
-.bars .bar.now.on { filter: brightness(1.5); }
-.bars .tip { position: absolute; z-index: 1; padding: 6px 12px 5px; border-radius: 12px; background: var(--ink); color: var(--paper); font-size: 15px; line-height: 1.2; white-space: nowrap; pointer-events: none; transform: translate(-50%, -100%); }
-.bars .tip b { display: block; font-size: 19px; font-weight: 680; }
+.bars text.now { fill: var(--ink); font-weight: 600; }
+.bars .bar { fill: color-mix(in srgb, var(--goods-teal) 42%, white); transition: fill 0.2s; }
+.bars .bar.now { fill: var(--haldi-deep); }
+.bars .bar.on { fill: var(--goods-teal); }
+.bars .bar.now.on { fill: var(--haldi-deep); filter: brightness(0.92); }
+.bars .tip { position: absolute; z-index: 1; padding: 8px 15px; border-radius: 16px; background: var(--ink); color: var(--paper); font-size: 15px; line-height: 1.2; white-space: nowrap; pointer-events: none; transform: translate(-50%, -100%); }
+.bars .tip b { display: block; font-size: 19px; font-weight: 600; }

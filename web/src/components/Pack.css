@@ -1,4 +1,6 @@
-.pack { display: block; --d: color-mix(in srgb, var(--c) 72%, black); --l: color-mix(in srgb, var(--c) 18%, white); }
+.pack { display: block; overflow: visible; --d: color-mix(in srgb, var(--c) 70%, #0a0f14); --l: color-mix(in srgb, var(--c) 16%, white); }
+.pack text { font-weight: 700; letter-spacing: -0.03em; text-anchor: middle; }
+.pack-paint { position: absolute; width: 0; height: 0; }
 .paint-sky { --c: var(--goods-sky); }
 .paint-mint { --c: var(--goods-mint); }
 .paint-lilac { --c: var(--goods-lilac); }

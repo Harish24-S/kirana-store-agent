@@ -51,10 +51,16 @@ test("an interruption shows at once: her line fades and it listens", async ({ pa
   await tell(page, "customerStarted");
   await expect(page.locator(status)).toHaveText("Listening");
   await expect(page.locator(".reply")).toHaveCSS("opacity", "0.5");
+  const stir = () => page.evaluate(() => { // how much light the silk gives: it spreads and brightens with the voice
+    const c = document.querySelector<HTMLCanvasElement>(".stage .silk")!;
+    const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+    let sum = 0;
+    for (let i = 3; i < data.length; i += 4) sum += data[i];
+    return sum;
+  });
+  const quiet = await stir();
   await hum(page, "customer", 0.3);
-  const drop = () => page.evaluate(() => [...document.querySelectorAll<SVGGElement>(".stage .garland > g")].reduce((a, g) => a + new DOMMatrix(getComputedStyle(g).transform).f, 0));
-  const before = await drop();
-  await expect.poll(drop).toBeGreaterThan(before + 50); // longer strings
+  await expect.poll(async () => (await stir()) / quiet).toBeGreaterThan(1.12);
   await tell(page, "transcript", "नहीं तीन मैगी", false);
   await expect(page.locator(".from-customer")).toHaveText("नहीं तीन मैगी");
 });
@@ -209,19 +215,11 @@ for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768]]) {
       expect(at.lines.top).toBeGreaterThanOrEqual(at.talk.top - 1); // nothing is cut off at the top
       if (width > 1200) expect(at.face.width).toBeGreaterThanOrEqual(250);
     }
-    // The garland hangs in front of her, and never over her eyes
+    // The silk is behind her, so it is never over her eyes
     expect(await page.evaluate(() => {
       const face = document.querySelector(".face")!;
-      return !!(face.compareDocumentPosition(document.querySelector(".talk .garland")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return !!(face.compareDocumentPosition(document.querySelector(".talk .silk")!) & Node.DOCUMENT_POSITION_PRECEDING);
     })).toBe(true);
-    await page.waitForTimeout(600);
-    const low = await page.evaluate(() => {
-      const face = document.querySelector(".face")!.getBoundingClientRect();
-      const ends = [...document.querySelectorAll(".talk .garland > g")].map((g) => g.getBoundingClientRect()).filter((r) => r.left > face.left);
-      return { strings: ends.length, down: (Math.max(...ends.map((r) => r.bottom)) - face.top) / face.height };
-    });
-    expect(low.strings).toBeGreaterThan(2);
-    expect(low.down).toBeLessThan(0.43);
   });
 }
 

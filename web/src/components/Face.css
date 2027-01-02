@@ -1,16 +1,14 @@
-/* On the right, standing on the bottom edge, behind the garland. Her words keep 60% of the panel: 32px on their left, and the rest is hers. */
+/* On the right, standing on the bottom edge, in front of the silk. Her words keep 60% of the panel: 32px on their left, and the rest is hers. */
 .face { position: absolute; right: 0; bottom: 0; width: min(260px, 40% - 32px); height: min(100%, 320px); opacity: 0; pointer-events: none; }
-.with-face > .face { opacity: 1; transition: opacity 0.25s; }
+.with-face > .face { opacity: 1; transition: opacity 0.4s; }
 /* The edge of the counter she stands behind */
-.talk.with-face + .composer { box-shadow: 0 -4px var(--brinjal-up); }
-.talk.with-face.done + .composer { box-shadow: 0 -4px color-mix(in srgb, white 14%, var(--leaf-dark)); }
+.talk.with-face + .composer { box-shadow: 0 -1px var(--glass-line); }
 .talk.with-face .lines { width: calc(100% - min(260px, 40% - 32px)); padding-right: 0; }
-/* Less room, smaller words. The long selector goes over polish.css, which is loaded last */
-.counter .stage > .talk.with-face .reply { font-size: 34px; }
-.counter .stage > .talk.with-face .reply.long { font-size: 28px; }
-.counter .stage > .talk.with-face .reply.short { font-size: 42px; }
+.stage > .talk.with-face .reply { font-size: 34px; }
+.stage > .talk.with-face .reply.long { font-size: 27px; }
+.stage > .talk.with-face .reply.short { font-size: 42px; }
 @media (max-height: 800px) and (min-width: 901px) {
-  .counter .stage > .talk.with-face .reply { font-size: 30px; }
-  .counter .stage > .talk.with-face .reply.long { font-size: 24px; }
-  .counter .stage > .talk.with-face .reply.short { font-size: 36px; }
+  .stage > .talk.with-face .reply { font-size: 29px; }
+  .stage > .talk.with-face .reply.long { font-size: 23px; }
+  .stage > .talk.with-face .reply.short { font-size: 35px; }
 }

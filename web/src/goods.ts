@@ -1,5 +1,5 @@
 // How each product looks. Only looks: names, prices and stock come from the server.
-// The colours are the goods' own (theme.css, --goods-*). Marigold and chilli are not among them: those two mean something.
+// The colours are the goods' own (theme.css, --goods-*). Haldi (turmeric) and chilli are not among them: those two mean something.
 import type { Product } from "./state/types";
 
 export type Shape = "pouch" | "pillow" | "box" | "bottle" | "roll" | "tray" | "sack" | "loaf" | "soap";

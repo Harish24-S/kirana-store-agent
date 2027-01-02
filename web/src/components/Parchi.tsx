@@ -46,10 +46,6 @@ export function Parchi({ shop }: { shop: Shop }) {
           </div>
         )}
         {done && <Stamp corner={done.bill.lines.length > 4} />}
-        <svg className="torn" aria-hidden>
-          <pattern id="torn" width="16" height="9" patternUnits="userSpaceOnUse"><path d="M0 0H16L8 9Z" fill="var(--paper)" /></pattern>
-          <rect width="100%" height="9" fill="url(#torn)" />
-        </svg>
       </div>
       {state.bill ? (
         <div className="actions">
@@ -96,16 +92,23 @@ function Rows({ bill, shop }: { bill: Bill; shop: Shop }) {
   );
 }
 
+// A seal with a soft wavy edge
+const SEAL = `M${Array.from({ length: 120 }, (_, i) => {
+  const a = (i / 120) * Math.PI * 2;
+  const r = 69 + 3 * Math.cos(a * 20);
+  return `${(74 + r * Math.cos(a)).toFixed(1)} ${(74 + r * Math.sin(a)).toFixed(1)}`;
+}).join("L")}Z`;
+
 /** corner: on a long bill it goes up beside the name, so that it covers no item. */
 function Stamp({ corner }: { corner: boolean }) {
   return (
     <motion.svg className={corner ? "stamp corner" : "stamp"} viewBox="0 0 148 148" role="img" aria-label="Pakka: the order is confirmed"
       initial={{ scale: 2.1, opacity: 0, rotate: 4 }} animate={{ scale: 1, opacity: 1, rotate: -12 }}
       transition={{ type: "spring", stiffness: 420, damping: 22, delay: 0.15 }}>
-      <circle cx="74" cy="74" r="69" fill="none" stroke="var(--leaf)" strokeWidth="6" />
-      <circle cx="74" cy="74" r="59" fill="none" stroke="var(--leaf)" strokeWidth="2" />
-      <text x="74" y="74">पक्का</text>
-      <path d="M57 97L69 108L92 86" fill="none" stroke="var(--leaf)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={SEAL} fill="var(--leaf)" />
+      <circle cx="74" cy="74" r="56" fill="none" stroke="var(--paper)" strokeOpacity="0.5" strokeWidth="1.5" />
+      <text x="74" y="80">पक्का</text>
+      <path d="M61 99L71 108L89 90" fill="none" stroke="var(--paper)" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" />
     </motion.svg>
   );
 }

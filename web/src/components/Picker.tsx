@@ -7,7 +7,7 @@ import { lookOf } from "../goods";
 import { firstName, NOTES, words } from "../words";
 import { AllCustomers } from "./AllCustomers";
 import { Avatar } from "./Avatar";
-import { Garland } from "./Garland";
+import { Silk } from "./Silk";
 import "./Picker.css";
 
 const BACK = ["Dhara Kachi Ghani Mustard Oil", "Tata Tea Premium", "Maggi Noodles", "Mother Dairy Toned Milk", "Aashirvaad Whole Wheat Atta"];
@@ -18,7 +18,7 @@ const KIND: Record<string, string> = { Dhara: "oil", Tata: "tea", Maggi: "noodle
 /** Some of the goods, standing on the counter. */
 const Display = () => (
   <div className="display" aria-hidden>
-    {[BACK, FRONT].map((row, i) => <div key={i}>{row.map((label) => <Pack key={label} label={label} category={KIND[label.split(" ")[0]] ?? ""} />)}</div>)}
+    {[BACK, FRONT].map((row, i) => <div key={i}>{row.map((label) => <Pack key={label} standing label={label} category={KIND[label.split(" ")[0]] ?? ""} />)}</div>)}
   </div>
 );
 
@@ -34,7 +34,7 @@ export function Picker({ shop, choose }: { shop: Shop; choose: (c: Customer) => 
   return (
     <main className="door">
       <section className="welcome">
-        <Garland mic="off" drape={2.6} />
+        <Silk mic="off" at={0.4} room={0.66} />
         <Display />
         <h2 lang={state.lang}>{t.headline.map((part) => <span key={part}>{part} </span>)}</h2>
         <p>{t.promise}</p>

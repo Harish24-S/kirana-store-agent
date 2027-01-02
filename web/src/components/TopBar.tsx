@@ -4,6 +4,7 @@ import type { Shop } from "../state/useShop";
 import type { Lang } from "../state/types";
 import type { Voice } from "../voice/useVoice";
 import { HOLD, SHOP, SHOW_FACE } from "../words";
+import { Mark } from "./Mark";
 import { Microphones } from "./Microphones";
 import { ResetDialog } from "./ResetDialog";
 import "./TopBar.css";
@@ -16,13 +17,6 @@ function Language({ lang, set }: { lang: Lang; set: (l: Lang) => void }) {
     </div>
   );
 }
-
-const Mark = () => (
-  <svg viewBox="-16 -16 32 32" aria-hidden>
-    {Array.from({ length: 10 }, (_, i) => <circle key={i} cx="0" cy="-9.5" r="5.2" transform={`rotate(${i * 36})`} fill="var(--marigold)" />)}
-    <circle r="7.5" fill="var(--marigold-deep)" />
-  </svg>
-);
 
 const Switch = ({ on, set, children }: { on: boolean; set: (on: boolean) => void; children: ReactNode }) => (
   <button role="switch" aria-checked={on} onClick={() => set(!on)}>{on ? <Check size={20} aria-hidden /> : <Square size={20} aria-hidden />} {children}</button>

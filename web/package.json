@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^6.0.0",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
     "@pipecat-ai/client-js": "1.20.0",
     "@voqalize/avatar": "0.9.5",
     "@voqalize/client-transport": "0.5.0",

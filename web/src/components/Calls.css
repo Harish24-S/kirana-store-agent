@@ -1,5 +1,5 @@
-.calls { height: 42px; display: flex; align-items: center; gap: 18px; padding-left: var(--gutter); background: var(--ink); color: var(--paper); font-size: 16px; white-space: nowrap; overflow: hidden; }
-.calls strong { flex: none; color: var(--marigold); font-weight: 640; }
+.calls { height: 42px; display: flex; align-items: center; gap: 18px; padding-left: var(--gutter); background: var(--night); color: var(--paper); font-size: 15px; white-space: nowrap; overflow: hidden; }
+.calls strong { flex: none; color: var(--haldi); font-weight: 600; }
 .calls ol { display: flex; gap: 20px; min-width: 0; overflow: hidden; }
-.calls i { font-style: normal; opacity: 0.7; }
+.calls i { font-style: normal; color: var(--on-dark); }
 .calls .bad { text-decoration: underline wavy var(--chilli); }

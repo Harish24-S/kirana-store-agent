@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Lang } from "../state/types";
 import { words } from "../words";
+import { Silk } from "./Silk";
 import "./Opening.css";
 
 /** Before the shop's data is here. Nothing at all for the first moment, so a fast start does not flicker. */
@@ -13,7 +14,7 @@ export function Opening({ lang, waking }: { lang: Lang; waking: boolean }) {
   if (!late && !waking) return <main aria-busy="true" />;
   return (
     <main className="opening" aria-busy="true">
-      <div className="shutter" aria-hidden><div>{Array.from({ length: 8 }, (_, i) => <i key={i} />)}</div></div>
+      <Silk mic="connecting" at={0.34} room={0.6} />
       <div role="status">
         <h2>{waking ? words(lang).waking : "Opening the shop"}</h2>
         {waking && <p>This page carries on by itself.</p>}

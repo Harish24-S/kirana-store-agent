@@ -1,4 +1,5 @@
-.reset { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
-.reset label { margin-top: 4px; font-weight: 560; }
-.reset input { height: 56px; padding: 0 18px; border: 2px solid var(--line); border-radius: 16px; font-size: 20px; }
-.reset .wrong { color: var(--chilli); font-weight: 560; }
+.reset { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.reset label { margin-top: 4px; font-weight: 550; }
+.reset input { height: 56px; padding: 0 20px; border: 0; border-radius: 28px; background: var(--page); font-size: 18px; }
+.reset input:focus-visible { outline-offset: 0; border-radius: 28px; }
+.reset .wrong { color: var(--chilli); font-weight: 550; }

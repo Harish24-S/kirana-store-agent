@@ -1,2 +1,2 @@
-.avatar { flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: var(--paper); font-size: 26px; font-weight: 700; line-height: 1; }
-@media (max-width: 900px) { .avatar { width: 42px; height: 42px; font-size: 21px; } }
+.avatar { flex: none; width: 52px; height: 52px; border-radius: 18px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 15%, white); color: color-mix(in srgb, var(--c) 82%, black); font-size: 22px; font-weight: 600; line-height: 1; }
+@media (max-width: 900px) { .avatar { width: 42px; height: 42px; border-radius: 14px; font-size: 18px; } }

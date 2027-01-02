@@ -117,7 +117,7 @@ export function Pointer({ state }: { state: State }) {
           <motion.div key="pointer" className="pointer" initial={{ ...start, opacity: 0, scale: 0.6 }} animate={{ x: at.x, y: at.y, opacity: 1, scale: at.press ? 0.86 : 1 }}
             exit={{ opacity: 0, scale: 0.8, transition: { duration: 0.25 } }} transition={{ x: { type: "spring", stiffness: 190, damping: 25 }, y: { type: "spring", stiffness: 190, damping: 25 }, default: { duration: 0.15 } }}>
             {at.press && <i className="tap" />}
-            <svg viewBox="0 0 30 34" width="38" height="43"><path d="M3 2.5 26 17.4 15.6 19.4 21 30 16 32.4 10.9 21.6 3.6 28.8Z" fill="var(--marigold)" stroke="var(--ink)" strokeWidth="2.4" strokeLinejoin="round" /></svg>
+            <svg viewBox="0 0 30 34" width="38" height="43"><path d="M3 2.5 26 17.4 15.6 19.4 21 30 16 32.4 10.9 21.6 3.6 28.8Z" fill="var(--haldi)" stroke="var(--night)" strokeWidth="2" strokeLinejoin="round" /></svg>
             <span>{AGENT}</span>
           </motion.div>
         )}

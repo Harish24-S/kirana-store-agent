@@ -81,7 +81,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 The owner's side: the same agent answers questions about the shop, by voice or typing, and the page shows the numbers behind the answer. It also works by clicking alone, and no customer has to be chosen.
 
-- Questions: "aaj kitna bika?", "kya khatam ho raha hai?", "Gupta ji ka order dikhao", "aaj kaun aane wala hai?", "kya nahi bech paye?", "log kya maang rahe hain?". The answer is one or two short sentences, and the part of the page it is about gets a marigold outline for two seconds.
+- Questions: "aaj kitna bika?", "kya khatam ho raha hai?", "Gupta ji ka order dikhao", "aaj kaun aane wala hai?", "kya nahi bech paye?", "log kya maang rahe hain?". The answer is one or two short sentences, and the part of the page it is about gets a turmeric outline for two seconds.
 - The page: today's sales with a bar chart of the last 14 days, what to order today and how long it lasts, the reorder messages (open in WhatsApp, mark as sent), customers due today, and lost sales. Lost sales are products that were out of stock when somebody asked, and things the shop does not keep. Below that are four tabs: Products, Customers, Bills and Reorders.
 - An open bill is kept while the owner asks. An order said on this page brings the counter back.
 - Every number comes from `common/report.py`, both for what the agent says and for what the page shows. "How is this calculated?" gives the rule. Only confirmed bills count, and changes compare with yesterday up to the same time of day.
@@ -247,7 +247,7 @@ To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the serve
 | `@pipecat-ai/client-js`, `@voqalize/client-transport` | the call in the browser | BSD 2-Clause, MIT |
 | `@voqalize/avatar` | her face in a call | MIT; the runtime it loads from Voqalize: [its own terms](https://cdn.voqalize.com/LICENSE) |
 | motion, lucide-react | animation, icons | MIT, ISC |
-| Anek Devanagari (Fontsource) | fonts | SIL OFL 1.1 |
+| Instrument Sans, Anek Devanagari (Fontsource) | fonts | SIL OFL 1.1 |
 | Vitest, Playwright | page tests and screenshots | MIT, Apache 2.0 |
 | Streamlit | the older UI in `legacy/` | Apache 2.0 |
 | python-dotenv, pytest | config, tests | BSD, MIT |

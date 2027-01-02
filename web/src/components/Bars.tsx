@@ -31,11 +31,11 @@ export function Bars({ days, height }: { days: { date: string; total: number }[]
   const y = (n: number) => floor - (n / scale.at(-1)!) * (floor - TOP);
   const slot = Math.max(0, width - LEFT) / days.length;
   const x = (i: number) => LEFT + slot * (i + 0.5);
-  const thick = Math.min(24, slot * 0.64);
+  const thick = Math.min(30, slot * 0.66);
   const last = days.length - 1;
   const bar = (i: number) => {
     const [l, r, t] = [x(i) - thick / 2, x(i) + thick / 2, y(days[i].total)];
-    const c = Math.min(4, floor - t);
+    const c = Math.min(thick / 3, floor - t);
     return `M${l} ${floor}V${t + c}Q${l} ${t} ${l + c} ${t}H${r - c}Q${r} ${t} ${r} ${t + c}V${floor}Z`;
   };
   const move = (e: KeyboardEvent) => {

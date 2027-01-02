@@ -4,6 +4,7 @@ import { Calls } from "./components/Calls";
 import { Composer } from "./components/Composer";
 import { Happened } from "./components/Happened";
 import { Opening } from "./components/Opening";
+import { PackPaint } from "./components/Pack";
 import { Parchi } from "./components/Parchi";
 import { Picker } from "./components/Picker";
 import { Pointer } from "./components/Pointer";
@@ -33,6 +34,7 @@ export function App() {
   const mic = state.waiting && state.mic !== "connecting" ? "thinking" : state.mic;
   return (
     <div className={atDoor ? "app at-door" : "app"}>
+      <PackPaint />
       <TopBar shop={shop} voice={voice} />
       {!state.online && <p className="notice" role="status">No internet right now. What is on the bill is safe.</p>}
       {!state.ready ? (

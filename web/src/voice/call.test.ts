@@ -361,7 +361,7 @@ describe("hold to talk", () => {
   });
 });
 
-it("normal speech moves the garland well, a quiet room hardly", () => {
+it("normal speech moves the silk well, a quiet room hardly", () => {
   expect([0.06, 0.1, 0.3, 0.6].map(loudness).every((l) => l >= 0.58 && l <= 1)).toBe(true);
   expect(loudness(0.008)).toBeLessThan(0.1);
   expect(loudness(0)).toBe(0);

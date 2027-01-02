@@ -1,40 +1,44 @@
 .happened { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.happened .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; }
-.happened h2 { font-size: 27px; }
-.happened .head p { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 540; color: var(--leaf); }
-.happened .results { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 2fr); gap: 20px; }
-.happened h3 { margin-bottom: 8px; font-size: 19px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
-.stock, .reorders { min-height: 0; display: flex; flex-direction: column; }
+.happened .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; padding: 0 4px; }
+.happened h2 { font-size: 25px; }
+.happened .head p { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 550; color: var(--leaf); }
+.happened .results { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 2fr); gap: 12px; }
+.happened .results:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.happened h3 { margin-bottom: 8px; font-size: 16px; font-weight: 550; letter-spacing: -0.01em; color: var(--muted); }
+.stock, .reorders { min-height: 0; display: flex; flex-direction: column; padding: 16px 18px; border-radius: 24px; background: var(--paper); box-shadow: 0 1px 2px rgb(6 32 31 / 4%); }
 .stock ul { overflow-y: auto; scrollbar-width: none; }
-.stock li { display: flex; align-items: center; gap: 10px; min-height: 48px; font-size: 18px; font-weight: 540; border-bottom: 1px solid var(--line); }
+.stock li { display: flex; align-items: center; gap: 10px; min-height: 50px; font-size: 16px; font-weight: 550; border-bottom: 1px solid var(--line); }
 .stock li:last-child { border: 0; }
-.stock span { flex: 1; min-width: 0; line-height: 1.1; }
-.stock b { flex: none; font-weight: 680; }
-.stock .low b { padding: 1px 9px; border-radius: 9px; background: var(--chilli); color: var(--paper); }
+.stock .pack { flex: none; }
+.stock .pack text { display: none; }
+.stock span { flex: 1; min-width: 0; line-height: 1.15; }
+.stock b { flex: none; font-weight: 600; }
+.stock .low b { padding: 2px 10px; border-radius: 12px; background: color-mix(in srgb, var(--chilli) 11%, white); color: var(--chilli); }
 .reorders ul { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
-
 .reorders .message p { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 
 @media (max-height: 800px) and (min-width: 901px) {
   .happened { gap: 8px; }
-  .happened h2 { font-size: 24px; }
-  .happened h3 { margin-bottom: 4px; font-size: 18px; }
-  .stock li { min-height: 42px; font-size: 17px; }
-  .reorders .message { padding: 10px 14px 10px; }
-  .reorders .message p { font-size: 16px; line-height: 1.24; margin: 2px 0 8px; }
-  .reorders a { min-height: 44px; }
+  .happened h2 { font-size: 22px; }
+  .happened h3 { margin-bottom: 5px; font-size: 15px; }
+  .stock, .reorders { padding: 11px 14px 12px; border-radius: 22px; }
+  .stock li { min-height: 42px; }
+  .reorders .message { padding: 11px 14px 10px; border-radius: 18px 18px 18px 6px; }
+  .reorders .message strong { font-size: 17px; }
+  .reorders .message p { font-size: 15px; line-height: 1.3; margin: 2px 0 8px; }
+  .reorders a { min-height: 44px; padding-inline: 10px; font-size: 15px; }
 }
 @media (max-width: 900px) {
   .happened { gap: 6px; }
-  .happened h2 { font-size: 20px; }
-  .happened .head p { font-size: 16px; }
+  .happened h2 { font-size: 19px; }
+  .happened .head p { font-size: 15px; }
   .happened .results { display: block; }
   .stock { display: none; }
-  .reorders h3 { font-size: 17px; margin-bottom: 6px; }
-  .reorders ul { grid-auto-columns: minmax(0, 1fr); gap: 8px; }
-  .reorders .message { padding: 10px 11px; border-radius: 16px 16px 16px 5px; }
-  .reorders strong { font-size: 17px; line-height: 1.15; }
-  .reorders .message p { display: none; }
-  .reorders a span { display: none; }
-  .reorders a { margin-top: 8px; min-height: 44px; font-size: 16px; gap: 6px; white-space: nowrap; }
+  .reorders { padding: 0; background: none; box-shadow: none; }
+  .reorders h3 { margin-bottom: 6px; }
+  .reorders ul { gap: 8px; }
+  .reorders .message { padding: 11px 12px; border-radius: 18px 18px 18px 6px; }
+  .reorders strong { font-size: 16px; line-height: 1.15; }
+  .reorders .message p, .reorders a span { display: none; }
+  .reorders a { margin-top: 8px; min-height: 44px; font-size: 15px; gap: 6px; }
 }

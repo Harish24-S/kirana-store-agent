@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import type { Mic } from "../state/types";
 import type { Shop } from "../state/useShop";
@@ -6,10 +6,10 @@ import type { Voice } from "../voice/useVoice";
 import { AGENT, firstName, rupees, words } from "../words";
 import { Dialog } from "./Dialog";
 import { Face } from "./Face";
-import { Garland } from "./Garland";
+import { Silk } from "./Silk";
 import "./Talk.css";
 
-/** voice: where there is room for her face in a call. The latest line of the customer and the latest reply, under the garland. Everything before is behind "See all".
+/** voice: where there is room for her face in a call. The latest line of the customer and the latest reply, under the silk. Everything before is behind "See all".
  *  children: on the store page, the example questions. */
 export function Talk({ shop, mic, voice, children }: { shop: Shop; mic: Mic; voice?: Voice; children?: ReactNode }) {
   const { state, retry } = shop;
@@ -31,9 +31,8 @@ export function Talk({ shop, mic, voice, children }: { shop: Shop; mic: Mic; voi
 
   return (
     <section className={`talk${done ? " done" : ""}${seen ? " with-face" : ""}`} aria-label="Conversation">
+      <Silk mic={mic} done={!!done} />
       {voice?.face && <Face show={voice.showFace} drawn={setSeen} />}
-      <Garland mic={mic} />
-      {done && <Petals key={done.bill.bill_id} />}
       <div className="lines">
         {said && (
           <div className="before">
@@ -66,21 +65,5 @@ export function Talk({ shop, mic, voice, children }: { shop: Shop; mic: Mic; voi
         </Dialog>
       )}
     </section>
-  );
-}
-
-const PETALS = Array.from({ length: 26 }, (_, i) => ({ left: (i * 37 + 9) % 100, wait: (i % 9) * 0.07, turn: (i % 2 ? 1 : -1) * (140 + i * 9), drift: ((i * 53) % 60) - 30 }));
-
-/** Once, when the order is confirmed: the garland drops its petals. */
-function Petals() {
-  return (
-    <AnimatePresence>
-      <div className="petals" aria-hidden>
-        {PETALS.map((p, i) => (
-          <motion.i key={i} style={{ left: `${p.left}%` }} initial={{ y: -20, x: 0, rotate: 0, opacity: 1 }}
-            animate={{ y: 420, x: p.drift, rotate: p.turn, opacity: [1, 1, 0] }} transition={{ duration: 1.7 + (i % 5) * 0.18, delay: p.wait, ease: [0.3, 0.1, 0.7, 1] }} />
-        ))}
-      </div>
-    </AnimatePresence>
   );
 }

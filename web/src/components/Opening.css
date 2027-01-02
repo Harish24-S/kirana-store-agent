@@ -1,10 +1,6 @@
-.opening { display: grid; place-content: center; justify-items: center; gap: 26px; padding: var(--gutter); text-align: center; background: var(--brinjal); color: var(--paper); }
-.at-door > main[aria-busy] { background: var(--brinjal); }
-.opening h2 { font-size: clamp(32px, 4.4vw, 56px); letter-spacing: -0.02em; text-wrap: balance; }
-.opening p { margin-top: 6px; color: var(--on-dark); font-size: 21px; }
-/* A shop shutter, going up */
-.shutter { width: 240px; height: 160px; border: 9px solid var(--marigold); border-bottom-width: 14px; border-radius: 12px 12px 4px 4px; background: #fff3d6; overflow: hidden; }
-.shutter div { height: 100%; display: grid; grid-template-rows: repeat(8, 1fr); background: var(--brinjal-up); animation: shutter 3s ease-in-out infinite alternate; }
-.shutter i { border-bottom: 3px solid var(--brinjal); }
-@keyframes shutter { from { transform: translateY(0); } to { transform: translateY(-62%); } }
-@media (prefers-reduced-motion: reduce) { .shutter div { animation: none; transform: translateY(-40%); } }
+.opening { position: relative; display: grid; align-content: end; padding: 0 48px 64px; }
+.opening > div { position: relative; }
+.opening h2 { max-width: 14em; font-size: clamp(38px, 6vw, 92px); line-height: 1.04; letter-spacing: -0.045em; text-wrap: balance; }
+.opening p { margin-top: 14px; color: var(--on-dark); font-size: 20px; }
+@media (max-width: 900px) { .opening { padding: 0 20px 48px; } .opening p { font-size: 17px; } }
+.opening .silk { top: -72px; height: calc(100% + 72px); }
