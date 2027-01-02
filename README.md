@@ -65,7 +65,7 @@ Typing and voice both use it. `agent/engine.py` takes one sentence and returns s
 Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_CAP` per model. `uv run python scripts/budget.py` shows what is left.
 ### Counter page
 
-`web/` is the page the customer and the shopkeeper look at: the shelf on the left, the paper bill (parchi) on the right. It is React and TypeScript with plain CSS, and its fonts are bundled, so nothing loads from the internet.
+`web/` is the page the customer and the shopkeeper look at: the talk panel and the shelf on the left, the paper bill on the right. It is React and TypeScript with plain CSS, and its fonts are bundled, so nothing loads from the internet.
 
 - Pick a customer, type an order, and the bill builds itself. Swaps, "last time" and "usual" are marked on the bill lines. Change amounts with − and +, or remove a line.
 - After confirming, the page lists the stock left, and a link for each drafted supplier message.
@@ -190,7 +190,7 @@ To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the serve
 | FastAPI, uvicorn | web server | MIT, BSD |
 | React, Vite, TypeScript | the page and its build | MIT, MIT, Apache 2.0 |
 | motion, lucide-react | animation, icons | MIT, ISC |
-| Baloo 2, Mukta (Fontsource) | fonts | SIL OFL 1.1 |
+| Anek Devanagari (Fontsource) | fonts | SIL OFL 1.1 |
 | Vitest, Playwright | page tests and screenshots | MIT, Apache 2.0 |
 | Streamlit | the older UI in `legacy/` | Apache 2.0 |
 | python-dotenv, pytest | config, tests | BSD, MIT |

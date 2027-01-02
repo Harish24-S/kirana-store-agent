@@ -883,10 +883,11 @@ class StoreEngine:
         async def run():
             async with s.lock, self.working():
                 _turn.set(_Turn(s, emit))
-                if not s.bill or s.bill["bill_id"] != bill_id:  # an old page: just show it the current bill
+                if bill_id != 0 and (not s.bill or s.bill["bill_id"] != bill_id):  # an old page: just show it the current bill
                     emit(Show("bill_updated", {"bill": self.view(s)}))
                     return
                 s.last_turn = None  # the customer saw the bill and changed it: nothing to redo
+                s.offer = []  # the next "haan" is about the bill again
                 try:
                     await work(emit)
                 except ToolFailed:
@@ -900,10 +901,11 @@ class StoreEngine:
         return events
 
     async def set_qty(self, session: CounterSession, bill_id: int, product_id: int, qty: int, copy: bool = False) -> list[Event]:
-        """Returns the events to show; a Say only if stock limited the quantity or the change failed."""
+        """Returns the events to show; a Say only if stock limited the quantity or the change failed.
+        A product that is not on the bill is added. bill_id 0 = the bill that is open now, or a new one: a tap on the shelf."""
         async def work(emit):
             target = session.qtys()
-            if product_id in target:
+            if product_id in target or (product_id in self.products and qty > 0):
                 if qty > 0:
                     target[product_id] = qty
                     session.last_product = product_id

@@ -10,7 +10,7 @@ export function Calls({ calls, count }: { calls: State["calls"]; count: number }
       <ol>
         {calls.slice(-12).reverse().map((c) => (
           <motion.li key={c.id} className={c.ok ? undefined : "bad"} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            {c.server}.{c.tool} {c.ms} ms{c.ok ? "" : " failed"}
+            {c.server}.{c.tool} <i>{c.ms} ms{c.ok ? "" : " failed"}</i>
           </motion.li>
         ))}
       </ol>

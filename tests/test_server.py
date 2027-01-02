@@ -166,6 +166,25 @@ def test_taps(client, pid):
         assert failed(client.post("/api/tap", json={"session_id": sid, "event": event, "payload": payload}), 422, "bad_request")
 
 
+def test_a_tap_on_the_shelf_adds_a_product(client, pid):
+    """bill_id 0 = the open bill, or a new one."""
+    sid = start(client)
+
+    def tap(product, qty, bill_id=0):
+        r = client.post("/api/tap", json={"session_id": sid, "event": "qty_set", "payload": {"bill_id": bill_id, "product_id": product, "qty": qty}})
+        assert r.status_code == 200, r.text
+        return [(a, p) for a, p in shown(r.json()) if a != "item_focus"]
+
+    first = tap(pid(MAGGI), 1)[-1][1]["bill"]
+    assert first["total"] == 14
+    both = tap(pid(GOOD_DAY), 1)[-1][1]["bill"]
+    assert both["bill_id"] == first["bill_id"] and both["total"] == 44
+    limited = tap(pid(MAGGI), 9)
+    assert [a for a, _ in limited] == ["bill_updated", "caption"] and "sirf 5" in limited[1][1]["text"]
+    assert tap(99999, 1)[-1][1]["bill"]["total"] == 100  # a product that does not exist changes nothing
+    assert shown(say(client, sid, "haan, kar do"))[-2][0] == "order_confirmed"
+
+
 def test_typing_works_while_a_call_has_the_session(client, pid):
     """Also when a call was cut off and never said goodbye: the page gets the actions from the answer to its own request."""
     sid, on_voice_page = start(client), []

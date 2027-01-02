@@ -38,6 +38,24 @@ test("two quick taps on + ask for two more, and the old total in the reply goes"
   await expect.poll(() => mock.seen.filter((s) => s.path === "/api/tap").map((s) => s.body.payload.qty)).toEqual([3, 4]);
 });
 
+test("a tap on the shelf adds the product, and a sold-out one cannot be tapped", async ({ page }) => {
+  const mock = await mockApi(page);
+  await start(page);
+  await page.locator('[data-product="1"]').click({ position: { x: 30, y: 90 } }); // anywhere on the tile, not only the +
+  await expect(page.getByText("Kul").first()).toBeVisible();
+  expect(mock.seen.filter((s) => s.path === "/api/tap").map((s) => s.body)).toMatchObject([{ event: "qty_set", payload: { bill_id: 0, product_id: 1, qty: 1 } }]);
+  await expect(page.locator('[data-product="4"]')).toContainText("khatam");
+  await expect(page.locator('[data-product="4"] button')).toHaveCount(0);
+});
+
+test("the shelf shows one group at a time, and the customer's usual things first", async ({ page }) => {
+  await mockApi(page);
+  await start(page);
+  await expect(page.locator(".tile .name").first()).toHaveText("Maggi");
+  await page.getByRole("button", { name: "Soap", exact: true }).click();
+  await expect(page.locator(".tile")).toHaveCount(3);
+});
+
 test("a failed turn keeps the bill, and Try again sends the same words", async ({ page }) => {
   const mock = await mockApi(page, { turns: [{ body: recorded.order }, { status: 500, body: { error: "server_error", message: "Something went wrong. Please try again." } }, { body: recorded.confirm }] });
   await start(page);

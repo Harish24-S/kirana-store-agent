@@ -1,45 +1,53 @@
-.parchi { --margin: 44px; flex: 1; min-height: 0; display: flex; flex-direction: column; filter: drop-shadow(0 3px 10px var(--shade)); font-variant-numeric: tabular-nums; }
-.parchi .sheet { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
-.parchi .sheet::before { content: ""; position: absolute; z-index: 1; inset: 0 auto 0 var(--margin); width: 2px; background: var(--red); opacity: 0.75; pointer-events: none; }
-.parchi .torn { display: block; flex: none; width: 100%; height: 10px; margin-top: -1px; }
+.bill { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 22px; }
+.paper { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--paper); border-radius: 6px 6px 0 0; filter: drop-shadow(0 1px 1px rgb(46 17 57 / 10%)) drop-shadow(0 12px 22px rgb(46 17 57 / 11%)); }
+.torn { position: absolute; top: calc(100% - 0.5px); left: 0; width: 100%; height: 9px; }
 
-.parchi header { padding: 12px 20px 8px calc(var(--margin) + 14px); border-bottom: 2px solid var(--blue); }
-.parchi h2 { font-size: 26px; font-weight: 700; }
-.parchi .facts { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
-.parchi .facts strong { color: var(--ink); font-weight: 700; }
+.paper header { flex: none; display: flex; align-items: center; gap: 14px; padding: 18px 22px 16px; border-bottom: 2px dashed var(--line); }
+.paper header > div { flex: 1; min-width: 0; }
+.paper h2 { font-size: 25px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paper header p { font-size: 16px; color: var(--muted); }
+.paper header .link { flex: none; font-size: 17px; color: var(--muted); }
 
-.parchi .rows { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; scrollbar-width: thin; }
-.parchi .rows ol { flex: none; }
-.parchi .blank { flex: 1 1 0; overflow: hidden; }
-.parchi .blank i { display: block; height: 50px; border-bottom: 1px solid var(--rule); }
+.nothing { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: center; padding: 20px 22px; }
+.nothing h3 { font-size: 32px; }
+.nothing p { margin: 14px 0 8px; font-size: 18px; color: var(--muted); }
+.nothing ul { display: flex; flex-direction: column; gap: 10px; }
+.nothing button { width: 100%; min-height: 56px; padding: 10px 18px; border-radius: 16px 16px 16px 4px; background: var(--rice); text-align: left; font-size: 19px; font-weight: 520; line-height: 1.22; }
+.nothing button:hover:not(:disabled) { background: color-mix(in srgb, var(--marigold) 30%, white); }
 
-.parchi .nothing { position: absolute; inset: 102px 20px 20px calc(var(--margin) + 14px); display: grid; align-content: center; justify-items: start; gap: 6px; }
-.parchi .nothing h3 { font-size: 30px; font-weight: 600; color: var(--muted); }
-.parchi .nothing p { margin-top: 18px; }
-.parchi .nothing .link { text-align: left; font-size: 22px; line-height: 1.35; }
+.rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 6px 0; }
+.total { flex: none; display: flex; align-items: center; justify-content: space-between; margin: 0 22px; padding: 12px 0 8px; border-top: 2px solid var(--ink); font-size: 50px; font-weight: 720; letter-spacing: -0.02em; line-height: 1; }
+.total span { font-size: 24px; font-weight: 660; letter-spacing: 0; }
+.total small { display: block; margin-top: 2px; font-size: 17px; font-weight: 440; color: var(--muted); }
 
-.parchi .total { display: flex; align-items: baseline; gap: 12px; padding: 6px 20px 2px calc(var(--margin) + 14px); border-top: 2px solid var(--blue); font: 700 36px/1.3 var(--sign); }
-.parchi .total span { font: 400 17px var(--text); color: var(--muted); margin-right: auto; }
+.actions { flex: none; display: flex; gap: 8px; }
+.actions .primary { flex: 1; }
 
-/* Beside the total. The rows leave it this much room at the end, so it never covers a line */
-.parchi .done .blank { flex-basis: 58px; flex-shrink: 0; }
-.stamp { position: absolute; z-index: 2; right: 128px; bottom: 1px; width: 112px; pointer-events: none; }
-.stamp text { font: 700 31px var(--sign); text-anchor: middle; fill: var(--shelf); letter-spacing: 1px; }
+.stamp { position: absolute; left: 50%; bottom: 20px; width: 124px; margin-left: -50px; overflow: visible; }
+.stamp.corner { top: 8px; right: 18px; bottom: auto; left: auto; width: 84px; margin: 0; }
+.stamp text { font-size: 42px; font-weight: 800; text-anchor: middle; fill: var(--leaf); }
 
-@media (max-width: 900px) {
-  .parchi { --margin: 30px; }
-  .parchi header { padding: 6px 12px 4px calc(var(--margin) + 10px); }
-  .parchi h2 { font-size: 21px; }
-  .parchi .facts { font-size: 15px; }
-  .parchi .nothing { inset: 66px 12px 8px calc(var(--margin) + 10px); }
-  .parchi .nothing h3 { font-size: 24px; }
-  .parchi .nothing p { margin-top: 8px; }
-  .parchi .nothing .link { font-size: 19px; }
-  .parchi .total { padding: 0 12px 0 calc(var(--margin) + 10px); }
-  .stamp { right: 100px; }
+@media (max-height: 800px) and (min-width: 901px) {
+  .paper header { padding: 13px 20px 11px; }
+  .bill { gap: 20px; }
+  .nothing h3 { font-size: 28px; }
+  .total { font-size: 44px; padding: 10px 0 5px; }
+  .stamp:not(.corner) { width: 112px; bottom: 12px; }
+  .stamp.corner { top: 3px; width: 76px; }
 }
-@media (min-width: 901px) and (max-width: 1200px) {
-  .parchi { --margin: 32px; }
-  .parchi header, .parchi .total { padding-left: calc(var(--margin) + 10px); }
-  .counter-right:has(.parchi) { padding-right: 12px; }
+@media (max-width: 900px) {
+  .bill { gap: 16px; }
+  .paper header { padding: 11px 14px 9px; gap: 10px; }
+  .paper h2 { font-size: 21px; }
+  .paper header p { font-size: 15px; }
+  .paper header .link { font-size: 16px; }
+  .nothing { padding: 12px 14px; }
+  .nothing h3 { font-size: 25px; }
+  .nothing p { margin: 6px 0; font-size: 17px; }
+  .nothing ul { gap: 8px; }
+  .nothing button { min-height: 48px; padding: 7px 14px; font-size: 17px; }
+  .total { margin: 0 14px; font-size: 38px; padding: 9px 0 4px; }
+  .total span { font-size: 20px; }
+  .total small { display: inline; margin-left: 8px; font-size: 16px; }
+  .stamp, .stamp.corner { width: 62px; top: 3px; right: 14px; bottom: auto; left: auto; margin: 0; }
 }

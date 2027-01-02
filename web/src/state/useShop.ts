@@ -135,6 +135,19 @@ export function useShop() {
     });
   }, [tap]);
 
+  /** A tap on the shelf. bill_id 0 = the bill that is open when it arrives, or a new one. */
+  const add = useCallback((product_id: number) => {
+    const { bill, done, products } = now.current;
+    if (done) return;
+    const left = products.find((p) => p.id === product_id)?.stock ?? 0;
+    const qty = (wanted.current.get(product_id) ?? bill?.lines.find((l) => l.product_id === product_id)?.qty ?? 0) + 1;
+    if (qty > left) return;
+    wanted.current.set(product_id, qty);
+    tap("qty_set", { bill_id: 0, product_id, qty }, () => {
+      if (wanted.current.get(product_id) === qty) wanted.current.delete(product_id);
+    });
+  }, [tap]);
+
   const removeItem = useCallback((product_id: number) => {
     if (now.current.bill) tap("item_removed", { bill_id: now.current.bill.bill_id, product_id });
   }, [tap]);
@@ -176,6 +189,6 @@ export function useShop() {
     else if (problem?.retry) send(problem.retry);
   }, [choose, send]);
 
-  return { state, dispatch, choose, send, setQty, removeItem, cancelBill, nextCustomer, setLang, reset, retry, hasKey: () => key.current !== "" };
+  return { state, dispatch, choose, send, add, setQty, removeItem, cancelBill, nextCustomer, setLang, reset, retry, hasKey: () => key.current !== "" };
 }
 export type Shop = ReturnType<typeof useShop>;

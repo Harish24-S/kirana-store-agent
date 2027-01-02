@@ -1,22 +1,39 @@
-/* Boards from wall to wall. All 34 products fit on a 1280px screen; wider screens make them larger. */
-.shelf { flex: none; container-type: inline-size; padding: 0 8px 12px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.shelf-row { position: relative; min-width: 0; }
-.shelf-row::before { content: ""; position: absolute; inset: auto 0 0; height: calc(var(--u) * 24); background: var(--shelf); box-shadow: 0 4px 0 var(--shade); }
-.shelf { --u: 1px; }
-.shelf-row { --u: max(1px, min(100cqw / 728, (100dvh - 470px) / 250)); }
-.board {
-  position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 10px 8px 0; margin-top: -10px; /* room for a pack that is lifted */
-  overflow: auto hidden; scrollbar-width: none;
-}
-.board::-webkit-scrollbar { display: none; }
-.board ul { display: flex; gap: 3px; flex: none; }
+.shelf { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.groups { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.groups button { flex: none; height: 44px; padding: 0 15px; border-radius: 22px; font-size: 17px; font-weight: 560; color: var(--muted); transition: background 0.15s, color 0.15s; }
+.groups button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.groups button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 
-@media (min-height: 820px) and (min-width: 901px) { .shelf { gap: 26px; } }
+.goods { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr)); grid-auto-columns: 136px; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: -6px calc(var(--gap) * -1) -6px -6px; padding: 6px var(--gap) 6px 6px; mask-image: linear-gradient(90deg, black calc(100% - 44px), transparent); }
 
+.tile { position: relative; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px 9px; border-radius: 20px; background: color-mix(in srgb, var(--c) 17%, white); }
+.tile .pack { flex: 1; min-height: 0; width: 100%; margin-bottom: 6px; }
+.tile .name { font-size: 16px; font-weight: 560; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .price { font-size: 18px; font-weight: 680; line-height: 1.25; }
+.tile button { position: absolute; right: 8px; top: 8px; width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; background: var(--paper); color: var(--ink); box-shadow: 0 1px 4px rgb(46 17 57 / 16%); transition: transform 0.12s; }
+.tile button::after { content: ""; position: absolute; inset: -8px -8px -130px -106px; } /* the whole tile can be tapped */
+.tile button:active:not(:disabled) { transform: scale(0.9); }
+.tile button b { font-size: 20px; font-weight: 720; animation: pop 0.25s ease-out; }
+.tile button:has(b) { background: var(--ink); color: var(--paper); }
+.tile button:disabled:not(:has(b)) { color: var(--muted); }
+@keyframes pop { from { transform: scale(1.7); } }
+
+.tile.empty { background: color-mix(in srgb, var(--ink) 6%, white); color: var(--muted); }
+.tile.empty .pack { filter: grayscale(1); opacity: 0.38; }
+.tile .gone { position: absolute; right: 8px; top: 8px; padding: 1px 9px; border-radius: 9px; background: var(--chilli); color: var(--paper); font-size: 15px; font-weight: 620; }
+.tile.lifted { box-shadow: 0 0 0 4px var(--marigold), var(--lift); }
+.tile.ran-out { box-shadow: 0 0 0 4px var(--chilli); }
+
+@media (max-height: 800px) { .goods { --rows: 1; } }
 @media (max-width: 900px) {
-  .shelf { display: flex; gap: 0; padding: 0 0 8px; overflow-x: auto; scrollbar-width: none; container-type: normal; }
-  .shelf::-webkit-scrollbar { display: none; }
-  .shelf-row { --u: 1px; flex: none; }
-  .board { gap: 14px; overflow: visible; margin-top: 0; }
-  .board ul { gap: 6px; }
+  .shelf { gap: 0; }
+  .groups { display: none; }
+  .goods { --rows: 1; grid-auto-columns: 104px; gap: 8px; margin: -6px -14px; padding: 6px 14px; }
+  .tile { padding: 7px 9px 6px; border-radius: 16px; }
+  .tile .pack { margin-bottom: 3px; }
+  .tile .name { font-size: 15px; }
+  .tile .price { font-size: 16px; }
+  .tile button { width: 32px; height: 32px; right: 5px; top: 5px; border-radius: 11px; }
+  .tile button::after { inset: -5px -5px -90px -70px; }
+  .tile .gone { right: 5px; top: 5px; padding: 1px 6px; }
 }

@@ -1,6 +1,8 @@
 // The screen actions are a fixed contract with the server: docs/VOICE_SPEC.md.
 
 export type Lang = "hi" | "en";
+/** What the call is doing. "thinking" also covers a typed sentence that waits for its answer. */
+export type Mic = "off" | "ready" | "listening" | "thinking" | "speaking";
 export type Tag = null | "usual" | "last_time" | "substitute";
 
 export interface Line {
@@ -120,9 +122,11 @@ export type PageEvent =
   | { page: "settled" }
   | { page: "failed"; problem: Problem }
   | { page: "pick_customer" }
+  | { page: "put_back" }
   | { page: "shop_reset" }
   | { page: "lang"; lang: Lang }
-  | { page: "calls"; show: boolean };
+  | { page: "calls"; show: boolean }
+  | { page: "mic"; mic: Mic };
 
 export interface State {
   // The shop, as the server tells it
@@ -150,4 +154,5 @@ export interface State {
   problem: Problem | null;
   lang: Lang;
   showCalls: boolean;
+  mic: Mic;
 }

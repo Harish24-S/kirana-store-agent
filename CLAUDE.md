@@ -69,16 +69,25 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Run one process only. `BEHIND_PROXY` = number of proxies; the address is taken from the end of X-Forwarded-For.
 - Errors: `{error, message}`, all in `MESSAGES`. Env: HOST, PORT, DEMO_KEY, RESET_ON_START, BEHIND_PROXY.
 
+## Page design (chosen by the owner: keep it)
+
+- Look: brinjal talk panel, marigold garland, white paper bill, tinted product tiles on a pale lilac-white page. Colours and sizes are the variables in `theme.css`; use nothing else. Marigold = the microphone and "this just changed". Leaf green = confirm and done. Chilli red = out of stock and errors. Goods have their own colours (`--goods-*`).
+- One font, Anek Devanagari, for Hindi and English (`fonts.css` also moves its line box, or words sit too high in buttons). Smallest text 15 px: judges read it from a projector.
+- `Garland` is the voice picture. It reads `src/voice/level.ts` on every frame (`level.customer` while listening, `level.agent` while speaking, 0 to 1) and never hangs over the words. Never put these levels in React state.
+- `state.mic` (`off`, `ready`, `listening`, `thinking`, `speaking`) is set with `{page: "mic", mic}`. `Composer` shows all five; give it `onMic` to make the button work. A typed turn that waits shows as `thinking`.
+- Every tile on the shelf can be tapped: `add()` sends `qty_set` with `bill_id` 0. What she fetches moves to the front of the shelf (`shelfOrder`), then the customer's usual things.
+- At quantity 1 the minus becomes a bin. After confirming, the panel turns green, petals fall once, and `Happened` replaces the shelf with stock and the WhatsApp messages.
+- Phone: what was said, the bill, the shelf, and the microphone under the thumb. The shelf leaves when there is a bill, and the garland too up to 740 px high. A long bill scrolls inside the paper.
+- Avoid: gradients, glass, emoji as icons, glowing orbs, ALL-CAPS labels, a second font.
+
 ## Page decisions
 
 - Every screen action gets the id `turn:index`; the same id again returns the same state object. The customer's own line is shown at once as `turn:0`, the id of the server's echo. An action that arrives both from a call and from typing would have two ids: the bill is safe, but the MCP strip would count it twice. Solve this when adding voice.
 - Turns and taps go through one queue. Quick taps on + add up before they are sent. After a tap the agent's last reply shows an old total, so the page says the new one itself.
 - The language switch sets the language the session starts in. With a bill open it changes only the page's words, because the engine follows what the customer types.
-- Products have their own flat colours (`--goods-*`). Turmeric (changed just now) and ledger red (out of stock, margin line) have a meaning and are never used for goods.
 - A new product should get an entry in `goods.ts`; without one it gets a plain pack.
 - DEMO_KEY is asked for once and kept in memory only. Never build it into the page.
 - Key M shows the MCP strip, but not while typing (Esc first).
-- Phones up to 740 px high do not show the shelf. A long bill scrolls inside the paper.
 - After a server answer changes shape, record `e2e/recorded.json` again (PARSER_MODE=rules, temp DB).
 
 ## Voice decisions
@@ -112,4 +121,5 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - Not tried live yet: product questions, English, silence (idle), PARSER_MODE=auto.
 - 2027-01-02: web server built and tested. Curl run with the real model: demo order 579 ms (538 of it gpt-oss-20b), confirm 25 ms, voice connected. 25 requests used. Not tried: a call started through `/api/voice/start`, and what Voqalize answers when a call is already on.
 - 2027-01-02: counter page built, working by typing. Tests: 749 Python, 26 reducer, 55 in the browser. Run the browser tests alone: next to pytest they time out (every Python test starts four servers). One demo order typed in the browser against the real server and confirmed (bill 254, ₹85); its sentence came from the parse cache, so no model request was used. Not tried: a new sentence with a real model from the page, a real phone, the reset dialog against the real server.
+- 2027-01-02: page redesigned (owner's patch): brinjal and marigold, tappable shelf, garland that moves with the voice. Only the look and `qty_set` changed; the reducer and the requests are the same. Tests: 750 Python, 26 reducer, 57 in the browser. Order, shelf tap, bin and confirm tried on the real server (PARSER_MODE=rules) at 1440x900 and 1280x720, and the order on 390x844.
 - Next: the microphone button in the page, then the Store page with real answers for the store topics (now "coming soon").

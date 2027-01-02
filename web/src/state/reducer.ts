@@ -26,6 +26,7 @@ export const initial: State = {
   problem: null,
   lang: "hi",
   showCalls: false,
+  mic: "off",
 };
 
 /** A new customer, or nobody yet. The shop, the language and the strip of calls stay. */
@@ -139,12 +140,16 @@ function applyPage(s: State, e: PageEvent): State {
       return { ...s, waiting: null, problem: e.problem, customer: s.session ? s.customer : null };
     case "pick_customer":
       return { ...s, ...cleared, customer: null };
+    case "put_back": // what she fetched goes back to its place on the shelf
+      return { ...s, focus: [] };
     case "shop_reset":
       return { ...s, ...cleared, customer: null, calls: [], callCount: 0, cards: {}, view: "counter" };
     case "lang":
       return { ...s, lang: e.lang };
     case "calls":
       return { ...s, showCalls: e.show };
+    case "mic":
+      return s.mic === e.mic ? s : { ...s, mic: e.mic };
   }
 }
 

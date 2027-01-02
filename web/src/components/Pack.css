@@ -1,23 +1,15 @@
-.pack { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; }
-.pack svg { display: block; overflow: visible; width: calc(var(--u) * var(--w)); height: calc(var(--u) * 76); }
-.pack text { font: 700 14px var(--text); text-anchor: middle; fill: var(--paper); }
-.pack.light text { fill: var(--ink); }
-.pack .price { font: 700 calc(var(--u) * 15) / calc(var(--u) * 24) var(--text); color: var(--paper); font-variant-numeric: tabular-nums; }
-.pack .art { position: relative; }
-.pack .glow { fill: none; stroke: var(--turmeric); stroke-width: 9; stroke-linejoin: round; opacity: 0; }
-
-.pack.empty .body { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
-.pack.empty .detail { display: none; }
-.pack.empty text { fill: var(--ink); }
-.pack .gone { position: absolute; left: 50%; bottom: 4px; padding: 0 5px; background: var(--red); color: var(--paper); font: 700 calc(var(--u) * 14) / 1.4 var(--text); white-space: nowrap; transform: translateX(-50%) rotate(-5deg); }
-
-/* The server just talked about this one: 1.2 seconds, one after the other like the lines of the bill */
-.pack.lifted .glow { animation: glow 1.2s var(--wait) both; }
-.pack.lifted .art { animation: lift 1.2s var(--wait) both; }
-.pack.ran-out .gone { animation: tag 0.35s var(--wait) backwards; }
-@keyframes glow { 0%, 100% { opacity: 0; } 12%, 85% { opacity: 1; } }
-@keyframes lift { 0%, 100% { transform: none; } 18%, 80% { transform: translateY(-9px); } }
-@keyframes tag { from { opacity: 0; transform: translateX(-50%) rotate(-5deg) scale(2); } }
-@media (prefers-reduced-motion: reduce) {
-  .pack.lifted .art, .pack.ran-out .gone { animation: none; }
-}
+.pack { display: block; --d: color-mix(in srgb, var(--c) 72%, black); --l: color-mix(in srgb, var(--c) 18%, white); }
+.paint-sky { --c: var(--goods-sky); }
+.paint-mint { --c: var(--goods-mint); }
+.paint-lilac { --c: var(--goods-lilac); }
+.paint-sand { --c: var(--goods-sand); }
+.paint-peach { --c: var(--goods-peach); }
+.paint-leaf { --c: var(--goods-leaf); }
+.paint-plum { --c: var(--goods-plum); }
+.paint-clay { --c: var(--goods-clay); }
+.paint-indigo { --c: var(--goods-indigo); }
+.paint-rose { --c: var(--goods-rose); }
+.paint-cocoa { --c: var(--goods-cocoa); }
+.paint-teal { --c: var(--goods-teal); }
+.paint-slate { --c: var(--goods-slate); }
+.paint-olive { --c: var(--goods-olive); }

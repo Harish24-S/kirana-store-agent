@@ -15,6 +15,13 @@ function Language({ lang, set }: { lang: Lang; set: (l: Lang) => void }) {
   );
 }
 
+const Mark = () => (
+  <svg viewBox="-16 -16 32 32" aria-hidden>
+    {Array.from({ length: 10 }, (_, i) => <circle key={i} cx="0" cy="-9.5" r="5.2" transform={`rotate(${i * 36})`} fill="var(--marigold)" />)}
+    <circle r="7.5" fill="var(--marigold-deep)" />
+  </svg>
+);
+
 export function TopBar({ shop }: { shop: Shop }) {
   const { state, dispatch, setLang } = shop;
   const [open, setOpen] = useState(false);
@@ -36,7 +43,7 @@ export function TopBar({ shop }: { shop: Shop }) {
 
   return (
     <header className="sign">
-      <h1>{SHOP}</h1>
+      <h1><Mark />{SHOP}</h1>
       <div className="switch" role="group" aria-label="Page">
         <button aria-pressed={state.view === "counter"} onClick={() => view("counter")}>Counter</button>
         <button aria-pressed={state.view === "store"} onClick={() => view("store")}>Store</button>

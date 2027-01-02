@@ -1,16 +1,15 @@
 import { useEffect } from "react";
 import "./App.css";
-import { BillActions } from "./components/BillActions";
 import { Calls } from "./components/Calls";
-import { Dock } from "./components/Dock";
+import { Composer } from "./components/Composer";
+import { Happened } from "./components/Happened";
 import { Opening } from "./components/Opening";
 import { Parchi } from "./components/Parchi";
 import { Picker } from "./components/Picker";
 import { Shelf } from "./components/Shelf";
-import { Stage } from "./components/Stage";
 import { StorePage } from "./components/StorePage";
+import { Talk } from "./components/Talk";
 import { TopBar } from "./components/TopBar";
-import { boardsOf } from "./goods";
 import { useShop } from "./state/useShop";
 
 export function App() {
@@ -27,9 +26,10 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [dispatch, state.showCalls]);
 
-  const atCounter = state.ready && state.view === "counter" && state.customer;
+  const atDoor = !state.ready || (state.view === "counter" && !state.customer);
+  const mic = state.waiting ? "thinking" : state.mic;
   return (
-    <div className="app">
+    <div className={atDoor ? "app at-door" : "app"}>
       <TopBar shop={shop} />
       {!state.online && <p className="notice" role="status">No internet right now. What is on the bill is safe.</p>}
       {!state.ready ? (
@@ -39,19 +39,18 @@ export function App() {
       ) : !state.customer ? (
         <Picker shop={shop} />
       ) : (
-        <main className={state.done ? "counter is-done" : "counter"}>
+        <main className={state.done ? "counter is-done" : state.bill ? "counter has-bill" : "counter"}>
           <div className="counter-left">
-            <Stage shop={shop} />
-            <Shelf boards={boardsOf(state.products)} focus={state.focus} lang={state.lang} />
-            {state.showCalls && <Calls calls={state.calls} count={state.callCount} />}
+            <div className="stage">
+              <Talk shop={shop} mic={mic} />
+              <Composer shop={shop} mic={mic} />
+            </div>
+            {state.done ? <Happened shop={shop} /> : <Shelf shop={shop} />}
           </div>
-          <div className="counter-right">
-            <Parchi shop={shop} />
-            <BillActions shop={shop} />
-          </div>
+          <Parchi shop={shop} />
         </main>
       )}
-      {atCounter && <Dock shop={shop} />}
+      {state.showCalls && !atDoor && <Calls calls={state.calls} count={state.callCount} />}
     </div>
   );
 }

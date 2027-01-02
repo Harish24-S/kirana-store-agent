@@ -34,7 +34,7 @@ Bill = {bill_id, status, customer_name, total, lines[{product_id, name, qty, uni
 Each action must be safe to apply twice.
 
 PAGE EVENTS (page -> brain)
-qty_set {bill_id, product_id, qty}, item_removed {bill_id, product_id}, bill_cancelled {bill_id}
+qty_set {bill_id, product_id, qty} (a product that is not on the bill is added; bill_id 0 = the open bill or a new one), item_removed {bill_id, product_id}, bill_cancelled {bill_id}
 Confirm is NOT an event. The Confirm button sends the text "haan, confirm kar do" as a user turn, because a brain may only speak in reply to a turn.
 
 DEMO THAT MUST NEVER BREAK

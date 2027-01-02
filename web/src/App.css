@@ -1,23 +1,37 @@
-.app { height: 100dvh; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.app { height: 100dvh; overflow: clip; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); }
 .app > header { grid-row: 1; }
 .app > .notice { grid-row: 2; }
 .app > main { grid-row: 3; min-height: 0; }
-.app > footer { grid-row: 4; }
-.notice { padding: 6px var(--gutter); background: var(--ink); color: var(--paper); font-weight: 500; }
+.app > .calls { grid-row: 4; }
+.notice { padding: 7px var(--gutter); background: var(--marigold); color: var(--ink); font-weight: 560; }
 
-.counter { display: grid; grid-template-columns: 58fr 42fr; }
-.counter-left { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.counter-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px var(--gutter) 12px 8px; }
+/* Talking on the left, the bill on the right */
+.counter { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 24px; padding: 0 var(--gutter) 20px; }
+.counter-left { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 374px; gap: 16px; }
+.is-done .counter-left { grid-template-rows: minmax(0, 1fr) 396px; }
+.stage { min-height: 0; display: flex; flex-direction: column; border-radius: 30px; overflow: hidden; background: var(--brinjal); }
+.stage .talk { flex: 1; min-height: 0; }
 
-/* Phone and small tablet: conversation, bill, one shelf, dock */
-@media (max-width: 900px) {
-  .counter { display: flex; flex-direction: column; }
-  .counter-left { display: contents; }
-  .counter-right { flex: 1 1 0; order: 1; padding: 0 12px 8px; gap: 8px; }
-  .counter .shelf { order: 2; }
-  .counter .calls { order: 3; }
-  .counter.is-done .shelf { display: none; }
+@media (max-height: 800px) and (min-width: 901px) {
+  .counter { gap: 20px; padding-bottom: 16px; }
+  .counter-left { grid-template-rows: minmax(0, 1fr) 232px; gap: 12px; }
+  .is-done .counter-left { grid-template-rows: minmax(0, 1fr) 316px; }
 }
+@media (max-width: 1100px) and (min-width: 901px) { .counter { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 
-/* A very short phone: the bill needs the room more than the shelf does */
-@media (max-width: 900px) and (max-height: 740px) { .counter .shelf { display: none; } }
+/* Phone and small tablet: what was said, the bill, the shelf, and the microphone under the thumb */
+@media (max-width: 900px) {
+  .counter { display: flex; flex-direction: column; gap: 10px; padding: 0; }
+  .counter-left, .stage { display: contents; }
+  .stage .talk { flex: none; order: 1; }
+  .counter .bill { flex: 1 1 0; order: 2; padding: 0 14px; }
+  .counter .shelf { flex: none; order: 3; height: 128px; margin-top: 8px; padding: 0 14px; }
+  .counter .happened { flex: none; order: 3; padding: 0 14px; }
+  .counter .composer { flex: none; order: 4; }
+}
+/* On a phone the bill needs the room more than the shelf does; on a short one, more than the garland too */
+@media (max-width: 900px) and (max-height: 999px) { .counter.has-bill .shelf { display: none; } }
+@media (max-width: 900px) and (max-height: 740px) {
+  .counter .shelf, .stage .garland { display: none; }
+  .stage .talk .lines { padding-top: 14px; }
+}
