@@ -95,6 +95,11 @@ class MenuOpened(Action, name="menu_opened"):
     category: str | None
 
 
+class MenuMoved(Action, name="menu_moved"):
+    """"neeche dikhao", "upar", "menu band karo"."""
+    to: Literal["down", "up", "closed"]
+
+
 class StoreCard(Action, name="store_card"):
     kind: str
     title: str
@@ -118,7 +123,7 @@ class TooNoisy(Action, name="too_noisy"):
 
 
 ACTIONS = {cls.__voqal_action__: cls for cls in
-           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, NameStep, ViewChanged, MenuOpened, StoreCard, Caption, ToolCalled, TooNoisy)}
+           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, NameStep, ViewChanged, MenuOpened, MenuMoved, StoreCard, Caption, ToolCalled, TooNoisy)}
 
 
 # ---------- page events (page -> brain) ----------

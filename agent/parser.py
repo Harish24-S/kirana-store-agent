@@ -80,11 +80,13 @@ class Turn(BaseModel):
                     "insist",  # "amul hi chahiye"
                     "price",  # "iska daam kya hai"
                     "list",  # "kya kya milta hai"
+                    "menu_move",  # "neeche dikhao", "menu band karo"; `move` says which
                     "need",  # "kuch meetha"; the item's `say` is a name in NEEDS
                     "replace"]  # "yeh nahi, nandini de do"; item qty 0 = as many as before
     lang: Literal["hi", "en"] = "hi"
     items: list[Item] = Field(default_factory=list, max_length=30)
     store_topic: Literal["sales", "low_stock", "reorders", "due_today", "missed", "requests"] | None = None
+    move: Literal["down", "up", "closed"] | None = None
     how: Literal["give", "show", "ask"] | None = None  # for "another": "de do", "dikhao" or only a question
 
 
@@ -425,11 +427,45 @@ AROUND_NEED = _phrases("dikhao,batao,khane ko,khane ka,khane ke liye,peene ke sa
                        "दिखाओ,बताओ,खाने को,खाने का,खाने के लिए,के लिए,के लिये,में,कुछ,कोई,क्या,लूँ,लेना")
 
 
+MENU = {w for p in _phrases("menu,menus,menuu,मेन्यू,मेनू,मेन्यु,मेनु,मीनू,मैन्यू,मैनू") for w in p}
+MOVES = {  # the menu on screen, without hands
+    "down": _phrases("neeche dikhao,niche dikhao,neeche dikha do,neeche jao,niche jao,neeche karo,niche karo,aur neeche,aur niche,thoda neeche,neeche,niche,scroll karo,scroll down,scroll,aur saamaan dikhao,"
+                     "aur saaman dikhao,aur samaan dikhao,aur saman dikhao,aage dikhao,aage ka dikhao,aage badho,agla page,next page,go down,show more,show me more,more items,"
+                     "नीचे दिखाओ,नीचे दिखा दो,नीचे जाओ,नीचे करो,और नीचे,थोड़ा नीचे,नीचे,स्क्रॉल करो,स्क्रॉल डाउन,स्क्रॉल,और सामान दिखाओ,आगे दिखाओ,आगे का दिखाओ,आगे बढ़ो,अगला पेज,नेक्स्ट पेज"),
+    "up": _phrases("upar dikhao,oopar dikhao,upar dikha do,upar jao,oopar jao,upar karo,oopar karo,wapas upar,aur upar,thoda upar,upar,oopar,scroll up,go up,shuru se dikhao,pehle wala page,"
+                   "ऊपर दिखाओ,ऊपर दिखा दो,ऊपर जाओ,ऊपर करो,वापस ऊपर,और ऊपर,थोड़ा ऊपर,ऊपर,स्क्रॉल अप,शुरू से दिखाओ"),
+}
+CLOSE = _phrases("band karo,band kar do,band kar dijiye,band karein,close karo,close kar do,close it,close,hatao,hata do,hata dijiye,hide karo,hide,"
+                 "बंद करो,बंद कर दो,बंद कर दीजिए,बन्द करो,बन्द कर दो,क्लोज़ करो,क्लोज करो,क्लोज कर दो,क्लोज,हटाओ,हटा दो")
+BARE_CLOSE = _phrases("band karo,band kar do,close karo,close kar do,close it,बंद करो,बंद कर दो,बन्द करो,बन्द कर दो,क्लोज करो,क्लोज कर दो")
+ALL_ITEMS = _phrases("items dikhao,item dikhao,show items,show me items,आइटम दिखाओ,आइटम्स दिखाओ,all items,all the items,all item,all products,all the products,full list,whole list,item list,items list,product list,price list,rate list,all things,everything you have,"
+                     "saare items,sare items,saara saamaan,sara saman,saare saamaan,sab items,sab saamaan,sab saman,poora saamaan,pura saamaan,pura saman,poori list,puri list,poora list,"
+                     "ऑल आइटम्स,ऑल आइटम,ऑल प्रोडक्ट्स,फुल लिस्ट,आइटम लिस्ट,प्राइस लिस्ट,रेट लिस्ट,सारे आइटम,सारे आइटम्स,सारा सामान,सारे सामान,सब आइटम,सब सामान,पूरा सामान,पूरी लिस्ट")
+
+
+def names_the_menu(text: str) -> bool:
+    """"menu band karo", "neeche dikhao", "scroll down": said to her, also if she does not know that the menu is open."""
+    tokens = _tokens(text)
+    return _has(tokens, SHOW_ME) or any(w in MENU or w in ("list", "scroll", "लिस्ट", "स्क्रॉल") for w in tokens)
+
+
 def _what_is_there(tokens: list[str]) -> Turn | None:
     """"kya kya milta hai?" and "kuch meetha": they want to hear what there is. None if the sentence names anything else."""
     chatter = [p for p in CHATTER if p not in TOTAL and p not in DO_YOU and p not in WILL_GET]
+    around = [*chatter, *CONFIRM, *SHOW_ME, *[[w] for w in MENU], *_phrases("list,the,ise,isko,इसे,इसको,लिस्ट")]
+    for move, phrases in MOVES.items():
+        rest, found = _take(tokens, phrases)
+        if found and not _left(rest, around):
+            return Turn(intent="menu_move", move=move)
+    rest, found = _take(tokens, CLOSE)
+    if found and not _left(rest, around) and (any(w in MENU or w in ("list", "लिस्ट") for w in tokens) or _has(tokens, BARE_CLOSE)):
+        return Turn(intent="menu_move", move="closed")
     rest, found = _take(tokens, LIST_ALL)
     if found and not _left(rest, ASK_AROUND, chatter, CONFIRM, _phrases("aur,sab,aaj,और,सब,आज")):
+        return Turn(intent="list")
+    # "show full menu", "poora menu dikhao na", "all items dikhao": however it is said, if nothing else is named
+    if (any(w in MENU for w in tokens) or _has(tokens, ALL_ITEMS)) and not any(w in NOT for w in tokens) and not _has(tokens, HOW_MUCH) \
+            and not any(romanise(w) in ALL_ITEM_WORDS for w in tokens if w not in MENU):
         return Turn(intent="list")
     for name, phrases, alone in NEED:
         rest, found = _take(tokens, phrases)

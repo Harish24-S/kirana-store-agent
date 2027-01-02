@@ -143,6 +143,8 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 ## The menu
 
 - `state.menu` (`{category}` or null) opens the whole shop in `Shelf` (`Menu.css`): at once for "New customer", by the "Poora saamaan dekhein" button for the others, and by voice with the screen action `menu_opened` ("menu dikhao", "kya kya milta hai" = everything, "biscuit dikhao" = one category). It closes with X, a confirmed order or the next customer. On a phone it takes the place of the bill.
+- Without hands: `menu_moved` ("neeche dikhao", "upar dikhao", "menu band karo"). `CounterSession.menu` is what she knows about it; while it is open she also takes "neeche jao" as said to her.
+- `Pointer.tsx` is her cursor. It follows the screen actions only (items fetched, the walk through the menu, the total, the number on the store page), takes no clicks, and leaves when the customer talks, scrolls or touches the page. Not shown with reduced motion. Voqalize's own way to do this is `@voqalize/stage`, which times moves to her words; not used yet.
 - `web/src/polish.css` is loaded last and goes over the components' own styles.
 
 ## Call in the page

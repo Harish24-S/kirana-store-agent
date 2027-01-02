@@ -103,7 +103,8 @@ export type ScreenAction = { id?: string } & (
   | { command: "order_confirmed"; payload: Confirmed }
   | { command: "name_step"; payload: NameStep }
   | { command: "view_changed"; payload: { view: "counter" | "store" } }
-  | { command: "menu_opened"; payload: Menu }
+  | { command: "menu_opened"; payload: { category: string | null } }
+  | { command: "menu_moved"; payload: { to: "down" | "up" | "closed" } }
   | { command: "store_card"; payload: StoreCard }
   | { command: "caption"; payload: Caption }
   | { command: "tool_called"; payload: ToolCall }
@@ -207,6 +208,10 @@ export type PageEvent =
 /** Everything the shop sells, open on the counter. category: what she opened it at. */
 export interface Menu {
   category: string | null;
+  /** She opened it to answer, so she also walks through it. */
+  shown?: number;
+  /** Counts "neeche dikhao" and "upar dikhao". */
+  moved?: { n: number; by: 1 | -1 };
 }
 
 export interface State {

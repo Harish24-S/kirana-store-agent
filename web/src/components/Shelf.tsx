@@ -29,7 +29,7 @@ export function Shelf({ shop }: { shop: Shop }) {
   // She opens it at "biscuit", and what she found there comes into sight
   useEffect(() => {
     setGroup((menu?.category && GROUPS.find((g) => g.of.includes(menu.category!))?.name) || "All");
-  }, [menu]);
+  }, [!!menu, menu?.category, menu?.shown]);
   const all = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = all.current;
@@ -37,7 +37,28 @@ export function Shelf({ shop }: { shop: Shop }) {
     if (!box || !first) return;
     const top = box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - 6; // its group, with the heading. Only the list may scroll
     box.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [menu, key, group]);
+  }, [!!menu, key, group]);
+  // "neeche dikhao"
+  const moved = menu?.moved;
+  useEffect(() => {
+    const box = all.current;
+    if (box && moved) box.scrollBy({ top: moved.by * box.clientHeight * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [moved?.n]);
+
+  // On a phone the menu lies over the bill. When she has put something on it, the bill comes back by itself; after a tap the menu stays
+  const total = state.bill?.total;
+  const seen = useRef(total);
+  useEffect(() => {
+    const hers = total !== undefined && total !== seen.current;
+    if (hers && state.replyStale) { // her words come right after the bill; if they do not, it was a tap
+      const tap = setTimeout(() => { seen.current = total; }, 900);
+      return () => clearTimeout(tap);
+    }
+    seen.current = total;
+    if (!hers || !menu || !matchMedia("(max-width: 900px)").matches) return;
+    const timer = setTimeout(() => shop.dispatch({ page: "menu", open: false }), 1300); // first the item lights up
+    return () => clearTimeout(timer);
+  }, [total, state.replyStale]);
 
   const t = words(state.lang);
   const tile = (p: Product) => (

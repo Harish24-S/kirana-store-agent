@@ -40,7 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import listening, names  # noqa: E402
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
-from agent.parser import (ALL_ITEM_WORDS, Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, declines, detect_lang, offer_answer, romanise, says_confirm,  # noqa: E402
+from agent.parser import (ALL_ITEM_WORDS, Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, declines, quick_parse, names_the_menu, detect_lang, offer_answer, romanise, says_confirm,  # noqa: E402
                           spoken_word, without_chatter)
 from agent.phrases import Called, Count, FullName, Heard, Kinds, N, Name, Names, P, People, Rs, Say, Sold, Wali, Words, compose, first_name, short_name  # noqa: E402
 from agent.shop_words import ABSENT, DESCRIBING, KINDS, NEEDS, find_absent, find_rival, last_kind  # noqa: E402
@@ -100,6 +100,7 @@ class CounterSession:
     refused: set[int] = field(default_factory=set)  # products turned down for another one; never suggested again for this bill
     noes: int = 0  # replies in a row that were only "we don't have that"
     noted: set[str] = field(default_factory=set)  # groceries we do not keep that are written down already for this session
+    menu: bool | None = None  # she knows that the whole menu is open on the page. None = nothing was said about it yet
     device: str = ""  # which browser this is (see device_id); "" = unknown
     name: dict | None = None  # the name a new customer has told her and nobody has saved yet: {name, spoken}
     # Her open question about the name: {stage, bill_id (None before the order), nos (how often a name was wrong), known (the
@@ -536,6 +537,8 @@ class StoreEngine:
             _turn.reset(before)
         if s.offer and offer_answer(text):
             return True
+        if (turn := quick_parse(text)) and turn.intent == "menu_move":  # "neeche jao" can be for somebody else, "neeche dikhao" is for her
+            return names_the_menu(text) or (s.walk_in if s.menu is None else s.menu)
         if s.offer and s.offer[0].get("choose") and (picked := choice(text)) and picked[0] is not None:  # "doosra wala"
             return True
         answer = listening.judge(text, [l["name"] for l in s.bill["lines"]] if s.bill else [])
@@ -701,8 +704,13 @@ class StoreEngine:
         elif turn.intent == "recall":
             await self._recall(s, emit)
         elif turn.intent == "list":
+            s.menu = True
             emit(Show("menu_opened", {"category": None}))
             emit(compose(s.language, [], self._list(s, await self._in_stock(s))))
+        elif turn.intent == "menu_move":
+            s.menu = turn.move != "closed"
+            emit(Show("menu_moved", {"to": turn.move}))
+            emit(compose(s.language, [], self._total_ask(s) if turn.move == "closed" else "look_here"))
         elif turn.intent == "need" and turn.items:
             await self._need_something(s, turn.items[0].say, emit)
         elif turn.intent == "browse" and items:
@@ -915,6 +923,7 @@ class StoreEngine:
         kinds = [m for m in matches if m["score"] == matches[0]["score"] and m["in_stock"]][:3]
         words = item.say.split()
         if kind := last_kind(words, words):
+            s.menu = True
             emit(Show("menu_opened", {"category": kind[2]}))
         if len(kinds) < 2:  # one, none, or not sold: the same answer as "biscuit hai kya"
             await self._ask(s, [item.model_copy(update={"say": norm(kinds[0]["name"])}) if kinds else item], emit)
@@ -1689,6 +1698,7 @@ class StoreEngine:
         await self._say_confirmed(s, emit)
 
     async def _say_confirmed(self, s: CounterSession, emit) -> None:
+        s.menu = False
         emit(Show("order_confirmed", s.last_order))
         bill_id, ending = s.last_order["bill"]["bill_id"], ("confirmed", {"total": Rs(s.last_order["bill"]["total"])})
         if s.walk_in and s.customer.get("id") and bill_id in s.unsaved:

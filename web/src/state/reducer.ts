@@ -122,7 +122,11 @@ function applyAction(s: State, a: ScreenAction): State {
     }
 
     case "menu_opened":
-      return { ...s, menu: { category: a.payload.category } };
+      return { ...s, menu: { category: a.payload.category, shown: (s.menu?.shown ?? 0) + 1 } };
+
+    case "menu_moved":
+      if (a.payload.to === "closed") return { ...s, menu: null };
+      return { ...s, menu: { ...(s.menu ?? { category: null }), moved: { n: (s.menu?.moved?.n ?? 0) + 1, by: a.payload.to === "down" ? 1 : -1 } } };
 
     case "store_card":
       return s.asked && same(s.asked, { ...a.payload, id: a.id }) ? s : { ...s, asked: { ...a.payload, id: a.id } };

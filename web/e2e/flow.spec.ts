@@ -267,3 +267,26 @@ test("the menu: open for somebody new, by button for a regular, and an item from
   await page.getByRole("button", { name: "Poora saamaan dekhein (34)" }).click();
   await expect(menu).toBeVisible();
 });
+
+test("her cursor goes to what she fetches and then to the total, and leaves when the customer touches the page", async ({ page }) => {
+  await mockApi(page);
+  await start(page);
+  await say(page, DEMO);
+  const cursor = page.locator(".pointer");
+  await expect(cursor).toBeVisible();
+  await expect(cursor).toHaveText("Ananya");
+  await page.mouse.click(5, 5);
+  await expect(cursor).toHaveCount(0);
+});
+
+test("on a phone the menu gives way to the bill when she has put something on it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await start(page);
+  await page.getByRole("button", { name: "Poora saamaan dekhein (34)" }).click();
+  const menu = page.getByRole("group", { name: "Everything in the shop" });
+  await expect(menu).toBeVisible();
+  await say(page, DEMO);
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm ₹85" })).toBeVisible();
+});

@@ -29,6 +29,7 @@ order_confirmed {bill, stock[], low[], reorders[]}
 name_step {state: ask|check|known|full|type|saved|closed, bill_id, name, customer: {id, name}|null} (a new customer's name, after order_confirmed; customer only when saved; bill_id 0 = saved before anything was confirmed)
 view_changed {view: counter|store}
 menu_opened {category: string|null}
+menu_moved {to: down|up|closed}
 store_card {kind: sales|low_stock|reorders|due_today|missed|requests, title, rows[]} (the place on the store page she is talking about; the page shows the numbers of GET /api/store)
 caption {who: agent|customer, text}
 tool_called {server, tool, ms, ok}

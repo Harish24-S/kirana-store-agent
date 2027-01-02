@@ -6,6 +6,7 @@ import { Happened } from "./components/Happened";
 import { Opening } from "./components/Opening";
 import { Parchi } from "./components/Parchi";
 import { Picker } from "./components/Picker";
+import { Pointer } from "./components/Pointer";
 import { Shelf } from "./components/Shelf";
 import { StorePage } from "./components/StorePage";
 import { Talk } from "./components/Talk";
@@ -52,6 +53,7 @@ export function App() {
           <Parchi shop={shop} />
         </main>
       )}
+      {!atDoor && <Pointer state={state} />}
       {state.showCalls && !atDoor && <Calls calls={state.calls} count={state.callCount} />}
     </div>
   );

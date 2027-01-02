@@ -312,6 +312,7 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "offer_next": ("{b} है, {price}, दूँ?", "{b} hai, {price}. Doon?", "We have {b}, {price}, shall I add it?"),
     "offer_usual": ("हमेशा {w} {a} दूँ, या कुछ और?", "Hamesha {w} {a} doon, ya kuch aur?", "Your usual {a}, or something else?"),
     "did_you_mean": ("{items} चाहिए?", "{items} chahiye?", "Did you mean {items}?"),  # the name was misheard
+    "look_here": ("यह देखिए। क्या दूँ?", "Yeh dekhiye. Kya doon?", "Here is more. What would you like?"),
     "as_you_like": ("ठीक है जी। कुछ चाहिए हो तो बताइए।", "Theek hai ji. Kuch chahiye ho to bataiye.", "No problem. Just tell me if you need anything."),
     "what_else": ("बताइए, क्या चाहिए?", "Bataiye, kya chahiye?", "Tell me, what would you like?"),  # people talk, but not to her
     "offer_same": ("वही दे दूँ?", "Wahi de doon?", "Shall I give you the same?"),

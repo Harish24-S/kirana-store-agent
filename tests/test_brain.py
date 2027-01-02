@@ -499,7 +499,7 @@ def test_chunks():
 
 
 def test_action_and_event_names_are_the_contract():
-    assert set(B.ACTIONS) == {"bill_updated", "item_focus", "item_swapped", "order_confirmed", "view_changed", "menu_opened", "store_card",
+    assert set(B.ACTIONS) == {"bill_updated", "item_focus", "item_swapped", "order_confirmed", "view_changed", "menu_opened", "menu_moved", "store_card",
                               "caption", "tool_called", "too_noisy", "name_step"}
     taps = {"qty_set", "item_removed", "bill_cancelled", "name_set", "name_known", "name_skipped", "view_opened"}
     assert {e.__voqal_event__ for e in B.EVENTS} == taps
