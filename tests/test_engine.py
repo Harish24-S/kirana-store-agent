@@ -305,7 +305,7 @@ def test_buttons_on_the_page(pid):
 
 SMALL_TURNS = [
     ("haan", "कोई बिल खुला नहीं"), ("namaste", "नमस्ते"), ("kal mausam bahut accha tha yaar", "समझ नहीं आया"), ("", "समझ नहीं आया"),
-    ("aaj ki bikri kitni hui", "जल्दी आ रही है"), ("biscuit hata do", "कोई बिल खुला नहीं"), ("do kar do", "कौन सा सामान"),
+    ("aaj ki bikri kitni hui", "आज"), ("biscuit hata do", "कोई बिल खुला नहीं"), ("do kar do", "कौन सा सामान"),
 ]
 
 

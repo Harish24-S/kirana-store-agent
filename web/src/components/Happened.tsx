@@ -1,8 +1,9 @@
-import { Check, MessageCircle } from "lucide-react";
+import { Check } from "lucide-react";
 import { motion } from "motion/react";
 import { labelOf, shortName } from "../goods";
 import type { Shop } from "../state/useShop";
 import { firstName } from "../words";
+import { Message } from "./Message";
 import { NameField } from "./NameField";
 import { Pack } from "./Pack";
 import "./Happened.css";
@@ -42,10 +43,8 @@ export function Happened({ shop }: { shop: Shop }) {
             <h3>{messages} reorder {messages === 1 ? "message" : "messages"} ready</h3>
             <ul>
               {done.reorders.map((r, i) => (
-                <motion.li key={r.draft_id} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 + i * 0.25, type: "spring", stiffness: 300, damping: 28 }}>
-                  <strong>{r.supplier}</strong>
-                  <p>{r.message}</p>
-                  <a href={r.wa_link} target="_blank" rel="noopener noreferrer"><MessageCircle size={20} aria-hidden /><b><span>Send on </span>WhatsApp</b></a>
+                <motion.li key={r.draft_id} className="message" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 + i * 0.25, type: "spring", stiffness: 300, damping: 28 }}>
+                  <Message reorder={r}><span>Send on </span>WhatsApp</Message>
                 </motion.li>
               ))}
             </ul>

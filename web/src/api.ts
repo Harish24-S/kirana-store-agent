@@ -1,5 +1,5 @@
 import { device } from "./device";
-import type { Bootstrap, Lang, ScreenAction } from "./state/types";
+import type { Bootstrap, Lang, ScreenAction, Store } from "./state/types";
 
 export const TURN_TIMEOUT = 30_000;
 
@@ -44,5 +44,7 @@ export const api = {
   turn: (session_id: string, text: string) => call<Answer>("/api/turn", { session_id, text }),
   tap: (session_id: string, event: string, payload: object) => call<Answer>("/api/tap", { session_id, event, payload }),
   voice: (session_id: string, lang: Lang) => call<unknown>("/api/voice/start", { session_id, lang }),
+  store: () => call<Store>("/api/store", undefined, { "X-Device": device() }),
+  sent: (draft_id: number, session_id: string | null) => call<Answer>("/api/store/sent", { draft_id, ...(session_id && { session_id }) }),
   reset: (key: string) => call<{ ok: boolean }>("/api/reset", {}, { "X-Demo-Key": key }),
 };

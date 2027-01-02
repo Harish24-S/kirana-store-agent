@@ -403,7 +403,7 @@ def test_bad_input(client):
     for customer in ("x", -1, None, 1.5, 10**30):
         assert failed(client.post("/api/session", json={"customer_id": customer}), 422, "bad_request")
     assert failed(client.post("/api/session", json={"customer_id": 1, "lang": "fr"}), 422, "bad_request")
-    assert failed(client.get("/api/store/sales"), 501, "not_built")
+    assert failed(client.get("/api/store/sales"), 404, "not_found")
     assert failed(client.get("/api/nothing"), 404, "not_found") and failed(client.get("/api/turn"), 404, "not_found")
     assert failed(client.post("/other"), 405, "not_allowed")
 

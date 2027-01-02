@@ -20,14 +20,14 @@ from rapidfuzz import fuzz
 from rapidfuzz.utils import default_process
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common import report  # noqa: E402
 from common.db import get_conn, init_schema, run_effect, walk_in_customer_id  # noqa: E402
+from common.report import visible as _visible, weekly as _weekly  # noqa: E402
 from common.text import clean_name, closeness, norm, sound, sound_hi  # noqa: E402
 
 mcp = FastMCP("customer_memory")
 
 NAME_MIN = 70  # fuzzy name match threshold
-PATTERN_MIN = 3  # same item on the same weekday this many times => pattern
-WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 # Words customers use that aren't category names or product aliases.
 CATEGORY_SYNONYMS = {
@@ -97,11 +97,6 @@ def get_customer(customer_id: int, seen_by: str = "") -> dict:
     with get_conn() as conn:
         c = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id or walk_in_customer_id(),)).fetchone()
     return {**_card(c), "spoken_hi": c["spoken_hi"]} if c and _visible(c, seen_by) else {"found": False}
-
-
-def _visible(c: dict, seen_by: str) -> bool:
-    """seen_by "" = everybody sees every name."""
-    return not seen_by or c["added_by"] is None or c["added_by"] == seen_by
 
 
 def _sounds_same(a: str, b: str) -> bool:
@@ -219,21 +214,6 @@ def _customer_exists(customer_id: int) -> bool:
         return conn.execute("SELECT 1 FROM customers WHERE id = ?", (customer_id,)).fetchone() is not None
 
 
-def _weekly(rows: list[dict]) -> dict | None:
-    """The item seen most often on one weekday (at least PATTERN_MIN visits), with the quantity they usually take."""
-    counts: Counter = Counter()
-    for r in rows:
-        day = datetime.fromisoformat(r["purchased_at"]).weekday()
-        counts[(r["product_id"], r["name"], day)] += 1
-    if not counts:
-        return None
-    (pid, name, day), n = counts.most_common(1)[0]
-    if n < PATTERN_MIN:
-        return None
-    qty = Counter(r["qty"] for r in rows if r["product_id"] == pid).most_common(1)[0][0]  # rows are newest first: that wins a tie
-    return {"product_id": pid, "name": name, "qty": qty, "weekday": WEEKDAYS[day], "times": n}
-
-
 @mcp.tool()
 def get_purchase_history(customer_id: int, limit: int = 10) -> dict:
     """A customer's recent visits (newest first, up to `limit` visits), each {date, items: [{product_id, name, qty, price}]},
@@ -267,6 +247,17 @@ def get_purchase_history(customer_id: int, limit: int = 10) -> dict:
         added_here = conn.execute("SELECT added_at FROM customers WHERE id = ?", (customer_id,)).fetchone()["added_at"] is not None
     return {"customer_id": customer_id, "added_here": added_here, "visits": recent, "usual_items": usual, "pattern": pattern, "weekly": weekly,
             "last_bill": [{k: r[k] for k in ("product_id", "name", "qty")} for r in reversed(rows) if r["bill_id"] == rows[0]["bill_id"]]}
+
+
+@mcp.tool()
+def due_today(seen_by: str = "") -> dict:
+    """Regulars whose usual weekday is today: the same item on this weekday on at least 3 visits.
+    seen_by: without the names that other browsers added.
+    Returns {weekday, customers: [{customer_id, name, spoken_hi, usual_items: what they buy most [{product_id, name, category}],
+    usual: what they come for {product_id, name, qty}}]}.
+    """
+    with get_conn() as conn:
+        return report.due_today(conn, seen_by)
 
 
 def _category_vocab() -> dict[str, str]:

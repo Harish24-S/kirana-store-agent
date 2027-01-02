@@ -17,6 +17,8 @@ const hi = {
   waking: "Dukaan khul rahi hai, one minute",
   changed: (total: string) => `Bill badal gaya. Kul ${total}.`,
   cancelled: "Bill cancel ho gaya. Aur kuch chahiye?",
+  askShop: "Dukaan ke baare mein poochiye",
+  examplesOwner: ["Aaj kitna bika?", "Kya khatam ho raha hai?", "Log kya maang rahe hain?"],
   noisy: "Bahut shor hai? Button daba kar boliye",
   name: {
     ask: () => "Naam bata dijiye, agli baar yaad rakhoongi",
@@ -39,6 +41,8 @@ const en: typeof hi = {
   waking: "The shop is opening, one minute",
   changed: (total: string) => `The bill changed. Total ${total}.`,
   cancelled: "The bill is cancelled. Anything else?",
+  askShop: "Ask me about the shop",
+  examplesOwner: ["How much did we sell today?", "What is running out?", "What are customers asking for?"],
   noisy: "Too noisy? Hold the button while you talk",
   name: {
     ask: () => "Tell me your name and I'll remember you next time",
@@ -69,6 +73,19 @@ export const NOTES: Record<VoiceNote, string> = {
   "no-call": "The call did not start. Type your order, or tap the button to try again.",
   dropped: "The call was lost. The bill is safe: type, or tap the button to talk again.",
 };
+/** "How is this calculated?" on the store page. The rules are in common/report.py. */
+export const HOW = {
+  total: ["Today's sales", "The totals of today's confirmed bills, added up. Open and cancelled bills do not count. The change compares with yesterday up to this time of day."],
+  bills: ["Bills today", "How many bills were confirmed today. The change compares with yesterday up to this time of day."],
+  average_bill: ["Average bill", "Today's sales divided by the number of bills today. The change compares with yesterday up to this time of day."],
+  items_sold: ["Items sold", "Every pack on today's confirmed bills. Two packs of Maggi count as two. The change compares with yesterday up to this time of day."],
+  daily: ["Last 14 days", "The confirmed bills of each day, added up. Today is not over yet, so its bar still grows."],
+  order: ["What to order", "A product is here when none is left, when it is at its reorder level or under it, or when it lasts less than 3 days. Days left is the stock divided by the average sold per day in the last 14 full days."],
+  missed: ["Lost sales", "Each time somebody asked for a product that was out of stock, in the last 7 days with today. The amount counts one pack at today's price for each request. Things the shop does not keep have no price, so only the number of requests is shown."],
+  due: ["Customers due today", "Customers who bought the same thing on this weekday at least 3 times."],
+  products: ["Products", "Sales by category cover the last 30 days, the top 5 the last 7 days, both with today. Stock value is the selling price times the stock of every product. Sold per day is the average of the last 14 full days."],
+  customers: ["Customers", "A visit is one confirmed bill. Total spend adds up all of them. Usual items are the three bought on the most days."],
+} satisfies Record<string, [string, string]>;
 export const AGENT = "Ananya";
 
 export const rupees = (n: number) =>

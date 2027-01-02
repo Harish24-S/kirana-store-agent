@@ -109,7 +109,7 @@ class Rs:
         return f"{number_words(self.rupees, script)} {word}"
 
     def screen(self) -> str:
-        return f"₹{self.rupees}"
+        return f"₹{self.rupees:,}"
 
 
 @dataclass(frozen=True)
@@ -218,6 +218,54 @@ class Wali:
 
     def screen(self) -> str:
         return self.voice("roman")
+
+
+@dataclass(frozen=True)
+class Sold:
+    """"biki", "bika" or "bike" after a product, as its Hindi name needs: मैगी बिकी, आटा बिका, अंडे बिके."""
+    product: dict
+
+    def voice(self, script: str) -> str:
+        kind = self.product.get("category")
+        form = 0 if kind in Wali.FEMININE else 2 if kind == "eggs" else 1
+        return (("बिकी", "बिका", "बिके") if script == "deva" else ("biki", "bika", "bike"))[form]
+
+    def screen(self) -> str:
+        return self.voice("roman")
+
+
+@dataclass(frozen=True)
+class Count:
+    """A number with what is counted: Count(1, "times") is "ek baar", and "1 time" in English."""
+    n: int
+    of: str
+    WORDS = {"times": ("बार", "baar", "time", "times"), "bills": ("बिल", "bill", "bill", "bills"), "things": ("चीज़ें", "cheezein", "item", "items"),
+             "customers": ("ग्राहक", "graahak", "regular", "regulars"), "messages": ("मैसेज", "message", "message", "messages")}
+
+    def _word(self, column: int) -> str:
+        return self.WORDS[self.of][3 if column == 2 and self.n != 1 else column]
+
+    def voice(self, script: str) -> str:
+        return f"{number_words(self.n, script)} {self._word(('deva', 'roman', 'en').index(script))}"
+
+    def screen(self, lang: str = "hi") -> str:
+        return f"{self.n} {self._word(2 if lang == 'en' else 1)}"
+
+
+@dataclass(frozen=True)
+class People:
+    """Customers in a row: "Vikram ji aur Neha ji"."""
+    customers: list[dict]
+
+    def _in(self, script: str) -> str:
+        ji, last = {"deva": (" जी", "और"), "roman": (" ji", "aur"), "en": ("", "and")}[script]
+        return Names._join([Name(c).voice(script) + ji for c in self.customers], last)
+
+    def voice(self, script: str) -> str:
+        return self._in(script)
+
+    def screen(self, lang: str = "hi") -> str:
+        return self._in("en" if lang == "en" else "roman")
 
 
 @dataclass(frozen=True)
@@ -335,7 +383,29 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "which_item": ("कौन सा सामान? नाम बताइए।", "Kaun sa saamaan? Naam bataiye.", "Which item do you mean?"),
     "no_usual": ("आपका पुराना रिकॉर्ड नहीं मिला। बताइए, क्या चाहिए?", "Aapka purana record nahi mila. Bataiye, kya chahiye?",
                  "I have no record of your earlier orders. What would you like?"),
-    "store_soon": ("दुकान की यह जानकारी जल्दी आ रही है।", "Dukaan ki yeh jaankari jaldi aa rahi hai.", "Store reports are coming soon."),
+    # Questions of the owner. One number per answer; the rest is on the store page.
+    "welcome_owner": ("जी, दुकान के बारे में पूछिए।", "Ji, dukaan ke baare mein poochiye.", "Yes, ask me about the shop."),
+    "store_sales": ("आज {bills}, कुल {total}। {a} सबसे ज़्यादा {sold}।", "Aaj {bills}, kul {total}. {a} sabse zyada {sold}.", "{bills} today, {total} in total. {a} sold the most."),
+    "store_sales_only": ("आज {bills}, कुल {total}।", "Aaj {bills}, kul {total}.", "{bills} today, {total} in total."),
+    "store_no_sales": ("आज अभी तक कोई बिल नहीं बना।", "Aaj abhi tak koi bill nahi bana.", "There are no bills yet today."),
+    "store_low": ("{things} मँगवानी हैं, सबसे पहले {a}।", "{things} mangwani hain, sabse pehle {a}.", "{things} to order, {a} first."),
+    "store_low_one": ("सिर्फ़ एक चीज़ मँगवानी है, {a}।", "Sirf ek cheez mangwani hai, {a}.", "There is only one thing to order, {a}."),
+    "store_low_none": ("अभी कुछ खत्म नहीं हो रहा, सब ठीक है।", "Abhi kuch khatam nahi ho raha, sab theek hai.", "Nothing is running out, all is well."),
+    "store_drafts": ("सप्लायर को {messages} भेजने बाकी हैं।", "Supplier ko {messages} bhejne baaki hain.", "{messages} to suppliers still to send."),
+    "store_draft_one": ("सप्लायर को एक मैसेज भेजना बाकी है।", "Supplier ko ek message bhejna baaki hai.", "One message to a supplier still to send."),
+    "store_drafts_of": ("{s} जी को {messages} भेजने बाकी हैं।", "{s} ji ko {messages} bhejne baaki hain.", "{messages} to {s} still to send."),
+    "store_draft_one_of": ("{s} जी का ऑर्डर तैयार है, एक मैसेज भेजना बाकी है।", "{s} ji ka order taiyaar hai, ek message bhejna baaki hai.", "The order for {s} is ready, one message to send."),
+    "store_draft_none_of": ("{s} जी को अभी कुछ भेजना बाकी नहीं है।", "{s} ji ko abhi kuch bhejna baaki nahi hai.", "There is nothing to send to {s} right now."),
+    "store_draft_none": ("अभी कोई मैसेज बाकी नहीं है, पर {things} मँगवानी हैं।", "Abhi koi message baaki nahi hai, par {things} mangwani hain.", "No message is waiting, but there are {things} to order."),
+    "store_draft_nothing": ("अभी कोई मैसेज बाकी नहीं है।", "Abhi koi message baaki nahi hai.", "No message is waiting."),
+    "store_due": ("आज {customers} आने वाले हैं, {people}।", "Aaj {customers} aane wale hain, {people}.", "{customers} due today, {people}."),
+    "store_due_none": ("आज किसी पुराने ग्राहक का दिन नहीं है।", "Aaj kisi purane graahak ka din nahi hai.", "No regular is due today."),
+    "store_missed": ("इस हफ़्ते {times} खत्म सामान माँगा गया, करीब {total} का। सबसे ज़्यादा {a}।", "Is hafte {times} khatam saamaan maanga gaya, kareeb {total} ka. Sabse zyada {a}.",
+                     "Out-of-stock items were asked for {times} this week, about {total}. Mostly {a}."),
+    "store_missed_none": ("इस हफ़्ते किसी ने खत्म सामान नहीं माँगा।", "Is hafte kisi ne khatam saamaan nahi maanga.", "Nobody asked for an out-of-stock item this week."),
+    "store_requests": ("इस हफ़्ते {w} {times} माँगा गया। रखना शुरू करें?", "Is hafte {w} {times} maanga gaya. Rakhna shuru karein?", "Customers asked for {w} {times} this week. Shall we start keeping it?"),
+    "store_requests_none": ("इस हफ़्ते किसी ने नई चीज़ नहीं माँगी।", "Is hafte kisi ne nayi cheez nahi maangi.", "Nobody asked for anything new this week."),
+    "store_listed": ("ठीक है जी, यह सूची में सबसे ऊपर है।", "Theek hai ji, yeh list mein sabse upar hai.", "All right, it is at the top of the list."),
     "error": ("माफ़ कीजिए, अभी दिक्कत आ रही है। एक बार फिर बोलिए।", "Maaf kijiye, abhi dikkat aa rahi hai. Ek baar phir boliye.",
               "Sorry, something went wrong. Please say that again."),
 }
@@ -351,7 +421,7 @@ def _voice_script() -> str:
 
 def _fill(template: tuple[str, str, str], column: int, values: dict, speak: str | None) -> str:
     def screen(v):
-        return v.screen("en" if column == 2 else "hi") if isinstance(v, (Names, Words, Kinds)) else v.screen()
+        return v.screen("en" if column == 2 else "hi") if isinstance(v, (Names, Words, Kinds, Count, People)) else v.screen()
 
     return template[column].format(**{k: v.voice(speak) if speak else screen(v) for k, v in values.items()})
 

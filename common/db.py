@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS suppliers (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     phone TEXT,
-    categories TEXT              -- comma-separated
+    categories TEXT,             -- comma-separated
+    spoken_hi TEXT               -- the name people use, in Devanagari: "गुप्ता"
 );
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY,
@@ -114,7 +115,8 @@ CREATE TABLE IF NOT EXISTS missed_demand (      -- a customer asked for an out-o
     id INTEGER PRIMARY KEY,
     customer_id INTEGER REFERENCES customers(id),
     product_id INTEGER REFERENCES products(id),
-    substitute_id INTEGER REFERENCES products(id),
+    substitute_id INTEGER REFERENCES products(id),  -- what they took instead
+    order_ref TEXT,              -- one row per product and order; NULL = seeded, or from the Streamlit app
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 CREATE TABLE IF NOT EXISTS requested_items (    -- a customer asked for a grocery that the shop does not keep
@@ -134,6 +136,8 @@ ADDED_COLUMNS = [  # columns that databases made by older versions lack
     ("products", "spoken_hi", "TEXT"),
     ("products", "call_name", "TEXT"),
     ("customers", "spoken_hi", "TEXT"),
+    ("suppliers", "spoken_hi", "TEXT"),
+    ("missed_demand", "order_ref", "TEXT"),
     ("customers", "added_at", "TEXT"),
     ("customers", "added_by", "TEXT"),
 ]
@@ -148,6 +152,7 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
         cols = {r["name"] if isinstance(r, dict) else r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if col not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_miss_per_order ON missed_demand (order_ref, product_id)")
     conn.commit()
     if own:
         conn.close()

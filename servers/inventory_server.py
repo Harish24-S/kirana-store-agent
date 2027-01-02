@@ -4,6 +4,7 @@ Run (stdio):   uv run python servers/inventory_server.py
 Inspect:       uv run mcp dev servers/inventory_server.py
 """
 import re
+import sqlite3
 import sys
 from pathlib import Path
 from typing_extensions import TypedDict
@@ -13,6 +14,7 @@ from mcp.server.fastmcp import FastMCP
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rapidfuzz import fuzz  # noqa: E402
 
+from common import report  # noqa: E402
 from common.db import get_conn, init_schema, run_effect  # noqa: E402
 from common.text import closeness, norm, one_slip, sound, sound_hi, sounds_like  # noqa: E402
 
@@ -225,6 +227,56 @@ def note_request(name: str, customer_id: int | None = None) -> dict:
             return {"ok": False, "error": f"customer_id {customer_id} not found"}
         conn.execute("INSERT INTO requested_items (name, customer_id) VALUES (?, ?)", (name, customer_id))
     return {"ok": True, "name": name}
+
+
+@mcp.tool()
+def note_missed_demand(order_ref: str, product_id: int, substitute_id: int | None = None, customer_id: int | None = None) -> dict:
+    """Write down that a customer asked for a product that is out of stock. There is one row per product and order: call it again with
+    the same order_ref once it is clear which substitute they took. order_ref = any text that is unique for the order.
+    Returns {"ok": true, "new": true the first time} or {"ok": false, "error"}.
+    """
+    if not 8 <= len(order_ref) <= 64:
+        return {"ok": False, "error": "order_ref must have 8 to 64 characters"}
+    try:
+        with get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            new = conn.execute("INSERT INTO missed_demand (order_ref, product_id, substitute_id, customer_id) VALUES (?, ?, ?, ?)"
+                               " ON CONFLICT (order_ref, product_id) DO NOTHING", (order_ref, product_id, substitute_id, customer_id)).rowcount == 1
+            if not new:
+                conn.execute("UPDATE missed_demand SET substitute_id = ? WHERE order_ref = ? AND product_id = ?", (substitute_id, order_ref, product_id))
+    except sqlite3.IntegrityError:  # foreign key
+        return {"ok": False, "error": "unknown product_id, substitute_id or customer_id"}
+    return {"ok": True, "new": new}
+
+
+@mcp.tool()
+def stock_outlook() -> dict:
+    """What the owner should order, the most urgent first. status: out (stock 0), low (at or below the reorder level) or fast (under
+    3 days left at the average daily sale of the last 14 full days).
+    Returns {"counts": {out, low, fast}, "items": [{product_id, name, category, status, stock, reorder_level, average_per_day,
+    days_left (null = it has not sold in those days), supplier}]}.
+    """
+    with get_conn() as conn:
+        return report.stock_outlook(conn)
+
+
+@mcp.tool()
+def missed_demand(days: int = 7) -> dict:
+    """Sales lost because a product was out of stock, in the last `days` days with today. value = one unit per request at the
+    product's price. Returns {days, requests, value, products: [{product_id, name, category, times, value}],
+    substitutes: what customers took instead [{product_id, name, category, times}]}, the most often first.
+    """
+    with get_conn() as conn:
+        return report.missed_demand(conn, days)
+
+
+@mcp.tool()
+def top_requests(days: int = 7) -> dict:
+    """Groceries customers asked for that the shop does not keep (saved by note_request), in the last `days` days with today.
+    Returns {days, requests, items: [{name, times}]}, the most often first. There is no price: nobody knows one.
+    """
+    with get_conn() as conn:
+        return report.top_requests(conn, days)
 
 
 @mcp.tool()

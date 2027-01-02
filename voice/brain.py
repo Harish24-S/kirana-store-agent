@@ -149,12 +149,17 @@ class NameSkipped(AppEvent, name="name_skipped"):
     bill_id: int
 
 
+class ViewOpened(AppEvent, name="view_opened"):
+    """The Counter and Store buttons at the top: then an order has to bring the counter back."""
+    view: Literal["counter", "store"]
+
+
 class Typed(AppEvent, name="typed"):
     """Sent right before the same text arrives as a user turn. Only in a call: /api/turn needs no such sign."""
     text: str
 
 
-TAPS = (QtySet, ItemRemoved, BillCancelled, NameSet, NameKnown, NameSkipped)
+TAPS = (QtySet, ItemRemoved, BillCancelled, NameSet, NameKnown, NameSkipped, ViewOpened)
 EVENTS = AppEvents(*TAPS)  # in a call and for /api/tap
 CALL_EVENTS = AppEvents(*TAPS, Typed)
 
@@ -174,6 +179,8 @@ async def apply_tap(engine: StoreEngine, counter: CounterSession, e: AppEvent, c
             return await engine.known_name(counter, e.bill_id, e.yes, copy)
         case NameSkipped():
             return await engine.skip_name(counter, e.bill_id, copy)
+        case ViewOpened():
+            counter.view = e.view
     return []
 
 

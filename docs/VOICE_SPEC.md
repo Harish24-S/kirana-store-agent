@@ -28,7 +28,7 @@ item_swapped {from_id, from_name, to_id, to_name}
 order_confirmed {bill, stock[], low[], reorders[]}
 name_step {state: ask|check|known|full|type|saved|closed, bill_id, name, customer: {id, name}|null} (a new customer's name, after order_confirmed; customer only when saved; bill_id 0 = saved before anything was confirmed)
 view_changed {view: counter|store}
-store_card {kind, title, rows[]}
+store_card {kind: sales|low_stock|reorders|due_today|missed|requests, title, rows[]} (the place on the store page she is talking about; the page shows the numbers of GET /api/store)
 caption {who: agent|customer, text}
 tool_called {server, tool, ms, ok}
 too_noisy {} (only in a call: 2 replies cut off by noise or 3 ignored sentences within a minute)
@@ -38,6 +38,7 @@ Each action must be safe to apply twice.
 PAGE EVENTS (page -> brain)
 qty_set {bill_id, product_id, qty} (a product that is not on the bill is added; bill_id 0 = the open bill or a new one), item_removed {bill_id, product_id}, bill_cancelled {bill_id}
 name_set {bill_id, name} (Save), name_known {bill_id, yes} (the answer to "Aap wahi hain?"), name_skipped {bill_id} (No thanks)
+view_opened {view: counter|store} (the buttons at the top; an order said on the store page then brings the counter back)
 typed {text} (only in a call, right before sendText with the same text: a typed sentence is never taken for chatter, and a typed "haan" may confirm)
 Confirm is NOT an event. The Confirm button sends the text "haan, confirm kar do" as a user turn, because a brain may only speak in reply to a turn.
 

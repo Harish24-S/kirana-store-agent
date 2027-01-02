@@ -1,3 +1,116 @@
-.store { display: grid; place-content: center; gap: 10px; padding: var(--gutter); text-align: center; }
-.store h2 { font-size: 40px; letter-spacing: -0.02em; }
-.store p { max-width: 34em; color: var(--muted); font-size: 21px; }
+/* The owner's side: her on the left, the numbers beside her. Only the numbers scroll. */
+.store { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 12px; padding: 0 0 0 var(--gutter); }
+.store .stage { margin-bottom: 20px; }
+.store .composer { grid-template-columns: auto minmax(0, 1fr); gap: 14px 18px; padding: 10px 24px 24px; }
+.store .composer form { grid-column: 1 / -1; }
+.store .mic { width: 76px; height: 76px; }
+.store .composer .doing { grid-template-columns: minmax(0, 1fr); }
+.store .composer .end-call { grid-area: auto; justify-self: start; }
+.store .talk .lines { padding: 190px 24px 18px; }
+.store .talk .reply { font-size: 38px; }
+.store .talk .reply.long { font-size: 31px; }
+.asks { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 0 24px 16px; }
+.asks button { width: 100%; min-height: 50px; padding: 8px 16px; border-radius: 16px 16px 16px 4px; background: var(--brinjal-up); text-align: left; font-size: 18px; font-weight: 520; line-height: 1.22; }
+.asks button:hover:not(:disabled) { background: color-mix(in srgb, var(--marigold) 30%, var(--brinjal-up)); }
+
+.numbers { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 0 var(--gutter) 40px 12px; }
+.numbers section { padding: 8px 12px 10px; border-radius: 22px; outline: 4px solid transparent; outline-offset: -2px; transition: outline-color 0.3s; scroll-margin-top: 4px; }
+.numbers section.marked { outline-color: var(--marigold); }
+.numbers section + section, .numbers section + .pair, .numbers .pair + .books { margin-top: 30px; }
+.numbers h2 { font-size: 27px; }
+.numbers h3 { font-size: 19px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.numbers .over { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 20px; }
+.numbers .how { min-height: 44px; margin: -8px 0; font-size: 15px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.numbers .how:hover { color: var(--ink); }
+.rule { margin-top: 12px; font-size: 19px; }
+.numbers .none { padding: 8px 0; color: var(--muted); }
+.numbers .wrong { padding: 8px 0; color: var(--chilli); font-weight: 560; }
+
+.numbers .sales { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px 48px; }
+.numbers .huge { margin: 10px 0 8px -4px; font-size: 112px; font-weight: 740; letter-spacing: -0.045em; line-height: 0.95; }
+.numbers .huge b { font-weight: inherit; }
+.numbers .change { font-size: 17px; color: var(--muted); }
+.numbers .change.up { color: var(--leaf); font-weight: 560; }
+.numbers .change.down { color: var(--ink); font-weight: 560; }
+.numbers .figure .how { margin-top: 0; }
+.numbers .small { grid-column: 1 / -1; display: flex; border-top: 2px solid var(--ink); }
+.numbers .small li { flex: 1; padding: 12px 20px 0; border-left: 1px solid var(--line); }
+.numbers .small li:first-child { padding-left: 0; border: 0; }
+.numbers .small p:first-child { font-size: 19px; font-weight: 560; }
+.numbers .small p:first-child b { margin-right: 3px; font-size: 36px; font-weight: 700; letter-spacing: -0.02em; }
+
+.numbers .list li { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.numbers .list li:last-child { border: 0; }
+.numbers .list .pack { flex: none; }
+.numbers .what { flex: 1; min-width: 0; line-height: 1.2; }
+.numbers .what b { display: block; font-size: 19px; font-weight: 620; }
+.numbers .what span { font-size: 16px; color: var(--muted); }
+.numbers .order .list li { display: grid; grid-template-columns: 46px minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1fr); }
+.numbers .days b { font-size: 19px; font-weight: 680; }
+.numbers .days.gone b { padding: 2px 10px; border-radius: 9px; background: var(--chilli); color: var(--paper); font-size: 17px; white-space: nowrap; }
+.numbers .from { color: var(--muted); }
+.numbers .times { flex: none; font-size: 19px; font-weight: 680; }
+
+.numbers .bubbles { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 12px; }
+.numbers .bubbles .message p { flex: 1; }
+.numbers .message button { min-height: 46px; margin-top: 4px; font-size: 17px; font-weight: 560; text-decoration: underline; text-underline-offset: 4px; }
+
+.numbers .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.numbers .pair > section { margin: 0 !important; }
+.numbers .lost h3 { display: flex; justify-content: space-between; margin-top: 12px; }
+.numbers .lost h3 b { color: var(--ink); font-weight: 680; }
+.numbers .instead { padding: 4px 0 6px; font-size: 17px; }
+.numbers .wishes li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 19px; }
+.numbers .wishes li:last-child { border: 0; }
+.numbers .wishes b { font-weight: 620; }
+.numbers .wishes span { font-weight: 680; }
+
+.numbers .no-numbers { height: 100%; display: grid; place-content: center; justify-items: center; gap: 16px; font-size: 21px; }
+
+@media (max-width: 1360px) and (min-width: 901px) {
+  .store { grid-template-columns: 350px minmax(0, 1fr); }
+  .numbers .huge { font-size: 92px; }
+  .numbers .small li { padding-inline: 14px 8px; }
+  .numbers .small .change { font-size: 16px; }
+  .numbers .sales { column-gap: 32px; }
+}
+@media (max-height: 800px) and (min-width: 901px) {
+  .store .stage { margin-bottom: 16px; }
+  .store .composer { padding: 8px 18px 16px; row-gap: 10px; }
+  .store .mic { width: 64px; height: 64px; }
+  .store .talk .lines { padding: 110px 18px 12px; }
+  .store .talk .reply { font-size: 30px; }
+  .store .talk .reply.long { font-size: 24px; }
+  .asks { gap: 6px; padding: 0 18px 10px; }
+  .asks button { min-height: 44px; padding: 5px 14px; font-size: 17px; }
+}
+@media (max-width: 1100px) and (min-width: 901px) { .numbers .sales { grid-template-columns: minmax(0, 1fr); } .numbers .pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* Phone: what she said, the questions in one row, the numbers, and the microphone under the thumb */
+@media (max-width: 900px) {
+  .store { display: flex; flex-direction: column; gap: 0; padding: 0; }
+  .store .talk .lines { padding: 62px 18px 8px; }
+  .store .talk .reply { font-size: 24px; }
+  .store .talk .reply.long { font-size: 20px; }
+  .store .composer { order: 3; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
+  .store .composer form { grid-column: 1; }
+  .store .composer .end-call { justify-self: auto; }
+  .asks { flex-direction: row; overflow-x: auto; scrollbar-width: none; padding: 2px 18px 14px; }
+  .asks button { width: max-content; min-height: 44px; padding: 4px 14px; font-size: 17px; }
+  .numbers { order: 2; flex: 1 1 0; padding: 12px 6px 28px; }
+  .numbers section { padding: 6px 10px; }
+  .numbers section + section, .numbers section + .pair, .numbers .pair + .books { margin-top: 22px; }
+  .numbers h2 { font-size: 23px; }
+  .numbers .sales, .numbers .pair { display: flex; flex-direction: column; }
+  .numbers .pair { gap: 22px; }
+  .numbers .pair > section, .numbers .pair > div { min-width: 0; }
+  .numbers .huge { font-size: 76px; margin: 6px 0 4px -3px; }
+  .numbers .small { flex-direction: column; }
+  .numbers .small li { padding: 10px 0 4px; border-left: 0; border-bottom: 1px solid var(--line); }
+  .numbers .small li:last-child { border: 0; }
+  .numbers .order .list li { grid-template-columns: 46px minmax(0, 1fr) auto; column-gap: 12px; }
+  .numbers .from { grid-column: 2 / -1; margin-top: -12px; font-size: 16px; }
+  .numbers .list li { gap: 12px; }
+  .numbers .what b, .numbers .days b, .numbers .times { font-size: 17px; line-height: 1.2; }
+  .numbers .bubbles { grid-template-columns: minmax(0, 1fr); }
+}

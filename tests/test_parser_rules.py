@@ -122,6 +122,36 @@ def test_store_topics(text, topic):
     assert (t.intent, t.store_topic) == ("store", topic)
 
 
+OWNER = [  # (Roman, Devanagari, topic): the questions of the owner
+    ("aaj kitna bika?", "आज कितना बिका?", "sales"), ("aaj kitni bikri hui", "आज कितनी बिक्री हुई", "sales"), ("aaj kitne bill bane", "आज कितने बिल बने", "sales"),
+    ("kya khatam ho raha hai?", "क्या खत्म हो रहा है?", "low_stock"), ("stock mein kya kam hai", "स्टॉक में क्या कम है", "low_stock"),
+    ("Gupta ji ka order dikhao", "गुप्ता जी का ऑर्डर दिखाओ", "reorders"), ("supplier ka message dikha do", "सप्लायर का मैसेज दिखा दो", "reorders"),
+    ("aaj kaun aane wala hai?", "आज कौन आने वाला है?", "due_today"), ("aaj kaun kaun aayega", "आज कौन कौन आएगा", "due_today"),
+    ("kya nahi bech paye?", "क्या नहीं बेच पाए?", "missed"), ("log kya maang rahe hain?", "लोग क्या माँग रहे हैं?", "requests"),
+]
+
+
+@pytest.mark.parametrize("roman,hindi,topic", OWNER)
+def test_the_owner_asks_in_both_scripts(roman, hindi, topic):
+    for text in (roman, hindi):
+        t = P.quick_parse(text)  # never a model
+        assert t and (t.intent, t.store_topic, t.lang) == ("store", topic, "hi"), text
+
+
+@pytest.mark.parametrize("text,topic", [("how much did we sell today?", "sales"), ("what is running out", "low_stock"), ("who is coming today", "due_today"),
+                                        ("what are customers asking for", "requests"), ("what did we miss, lost sales?", "missed")])
+def test_the_owner_asks_in_english(text, topic):
+    t = P.quick_parse(text)
+    assert (t.intent, t.store_topic, t.lang) == ("store", topic, "en")
+
+
+@pytest.mark.parametrize("text", ["do maggi de do", "दो मैगी दे दो", "maggi nahi mila", "मैगी नहीं मिला", "kuch kam karoge", "कुछ कम करोगे", "maggi khatam hai kya",
+                                  "मैगी खत्म है क्या", "mera order kya hai", "kitna hua", "कितना हुआ", "do maggi aur aaj kitna bika"])
+def test_a_customer_is_not_the_owner(text):
+    t = P.quick_parse(text)
+    assert t is None or t.intent != "store"
+
+
 @pytest.mark.parametrize("text,intent", [("namaste bhaiya", "greeting"), ("नमस्ते", "greeting"), ("doodh kitne ka hai", "ask"),
                                          ("kal mausam bahut accha tha yaar", "other"), ("", "other")])
 def test_greeting_and_other(text, intent):

@@ -37,7 +37,7 @@ export function App() {
       {!state.ready ? (
         <Opening lang={state.lang} waking={state.serverDown} />
       ) : state.view === "store" ? (
-        <StorePage />
+        <StorePage shop={shop} mic={mic} voice={voice} />
       ) : !state.customer ? (
         <Picker shop={shop} choose={voice.choose} />
       ) : (

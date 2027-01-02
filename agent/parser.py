@@ -84,7 +84,7 @@ class Turn(BaseModel):
                     "replace"]  # "yeh nahi, nandini de do"; item qty 0 = as many as before
     lang: Literal["hi", "en"] = "hi"
     items: list[Item] = Field(default_factory=list, max_length=30)
-    store_topic: Literal["sales", "low_stock", "reorders", "due_today", "missed"] | None = None
+    store_topic: Literal["sales", "low_stock", "reorders", "due_today", "missed", "requests"] | None = None
     how: Literal["give", "show", "ask"] | None = None  # for "another": "de do", "dikhao" or only a question
 
 
@@ -228,8 +228,8 @@ WAIT = _phrases("thoda ruko,ruko zara,zara ruko,ruko,rukiye,rukna,ruk jao,ruk ja
                 "one minute,one second,one sec,just a minute,just a second,kuch aur,something else,"
                 "थोड़ा रुको,रुको ज़रा,ज़रा रुको,रुको,रुकिए,रुकिये,रुकना,रुक जाओ,रुक जाइए,रुक,एक मिनट,एक मिनिट,एक सेकंड,एक सेकेंड,वेट,होल्ड ऑन,वन मिनट,वन सेकंड,कुछ और")
 DISCOUNT = _phrases("discount,concession,chhoot,chhut,offer,offers,sasta,sasti,saste,mehnga,mahanga,cheaper,too expensive,expensive,reduce the price,"
-                    "kam karo,kam kar do,kam kijiye,kam kar dijiye,kam karna,kam lagao,kam mein de do,kam mein do,"
-                    "डिस्काउंट,छूट,ऑफर,सस्ता,सस्ती,सस्ते,महंगा,महँगा,कम करो,कम कर दो,कम कीजिए,कम कर दीजिए,कम करना,कम लगाओ,कम में दे दो,कम में दो")
+                    "kam karo,kam kar do,kam kijiye,kam kar dijiye,kam karna,kam lagao,kam mein de do,kam mein do,kam karoge,kam karogi,kam karenge,"
+                    "डिस्काउंट,छूट,ऑफर,सस्ता,सस्ती,सस्ते,महंगा,महँगा,कम करो,कम कर दो,कम कीजिए,कम कर दीजिए,कम करना,कम लगाओ,कम में दे दो,कम में दो,कम करोगे,कम करोगी,कम करेंगे")
 CHEAP = _words("sasta sasti saste cheap सस्ता सस्ती सस्ते")  # "sasta biscuit dikhao" is a question about biscuits
 DISCOUNT_WORDS = _words("discount concession chhoot chhut offer offers डिस्काउंट छूट ऑफर")
 PAY = _phrases("upi,u p i,bhim,gpay,g pay,google pay,phonepe,phone pe,paytm,card,credit card,debit card,cash,online payment,online,payment,pay,"
@@ -277,12 +277,18 @@ ORDINARY = NOT_ASKING | QUESTION | AROUND | TOOK | {w for ps in (DONE, THANKS, R
     "मिलाके मिलाकर दूँगा दूँगी स्टॉक रेडी खत्म हर कल परसों सुबह शाम रात दिन रोज़ अभी बाद पहले सुनाओ गाना कहानी मदद अच्छे ठीक बाय अलविदा चलो चलता चलती जल्दी देर पता मालूम समझ बोलना बोल "
     "रहा रही रहे हो होता होती होना तुम आप तेरा तेरी तुम्हारा नाम कैसा कैसी कैसे ऐसा वैसा सच झूठ") - _words("good रोटी")
 STORE = [(topic, _phrases(p)) for topic, p in [
-    ("due_today", "kaun aayega,kaun aane wala,kaun aa raha,due today,who is coming,कौन आएगा,कौन आने वाला,कौन आ रहा"),
-    ("missed", "missed,miss hua,miss hui,nahi mila,nahi de paye,khali haath,मिस,नहीं मिला,नहीं दे पाए,खाली हाथ"),
-    ("reorders", "reorder,reorders,supplier,suppliers,mangwana,mangana,रीऑर्डर,सप्लायर,मंगवाना,मंगाना"),
-    ("low_stock", "low stock,stock kam,kam stock,stock mein kya kam,kya khatam,kya kam,running low,out of stock,"
+    ("requests", "log kya maang,log kya mang,log kya kya maang,log kya kya mang,graahak kya maang,grahak kya mang,grahak kya maang,customer kya maang,customer kya mang,customers kya maang,"
+                 "kya maang rahe,kya mang rahe,kya kya maang rahe,kya kya mang rahe,people asking for,customers asking for,people ask for,customers ask for,"
+                 "लोग क्या मांग,लोग क्या क्या मांग,ग्राहक क्या मांग,कस्टमर क्या मांग,क्या मांग रहे,क्या क्या मांग रहे"),
+    ("due_today", "kaun aayega,kaun aane wala,kaun aane wale,kaun aa raha,kaun kaun aayega,kaun kaun aane wala,kaun kaun aa raha,due today,who is coming,who comes today,who is due,"
+                  "कौन आएगा,कौन आयेगा,कौन आने वाला,कौन आने वाले,कौन आ रहा,कौन कौन आएगा,कौन कौन आने वाला,कौन कौन आ रहा"),
+    ("missed", "missed,miss hua,miss hui,nahi mila,nahi de paye,nahi bech,nahin bech,nahi bika,nahin bika,khali haath,could not sell,couldn t sell,not able to sell,lost sales,"
+               "मिस,नहीं मिला,नहीं दे पाए,नहीं बेच,नहीं बिका,खाली हाथ"),
+    ("reorders", "reorder,reorders,supplier,suppliers,mangwana,mangana,ji ka order,ji ke order,ji ko order,ji ka message,ji ko message,"
+                 "रीऑर्डर,सप्लायर,मंगवाना,मंगाना,जी का ऑर्डर,जी के ऑर्डर,जी को ऑर्डर,जी का मैसेज,जी को मैसेज"),
+    ("low_stock", "low stock,stock kam,kam stock,stock mein kya kam,kya khatam,kya kam,running low,running out,out of stock,"
                   "स्टॉक कम,कम स्टॉक,लो स्टॉक,क्या खत्म,क्या कम"),
-    ("sales", "bikri,sale,sales,kamai,kitna becha,kitna bika,galla,बिक्री,सेल,कमाई,कितना बेचा,कितना बिका,गल्ला"),
+    ("sales", "bikri,sale,sales,kamai,kitna becha,kitna bika,galla,kitne ka bika,kitna maal bika,did we sell,have we sold,we sell today,kitne bill,how many bills,बिक्री,सेल,कमाई,कितना बेचा,कितना बिका,कितने का बिका,कितने बिल,गल्ला"),
 ]]
 ENGLISH = _words("any which show i we want need please give me get the and add remove take can could have would like my what how is are make it "
                  "last time some something breakfast sell else what's for with of two three four five six ten yes no cancel order hello same usual only who when")
@@ -486,6 +492,8 @@ def quick_parse(text: str, bill_items: list[str] = ()) -> Turn | None:
     if special := _special(text, tokens, bill_items):
         special.lang = lang
         return special
+    if topic := _store_topic(tokens):
+        return Turn(intent="store", lang=lang, store_topic=topic)
     if asked := ask_items(text):
         return Turn(intent="ask", lang=lang, items=[Item(say=say) for say in asked])
     if _has(tokens, WITH_THIS) or _has(tokens, THIS_ONE):
@@ -493,6 +501,15 @@ def quick_parse(text: str, bill_items: list[str] = ()) -> Turn | None:
         if turn.items and (_has(tokens, WITH_THIS) or any(i.ref == "this" for i in turn.items)):
             return turn
     return _nothing_to_ask_a_model(text, bill_items)
+
+
+def _store_topic(tokens: list[str]) -> str | None:
+    """What the owner asks about the shop. Not with an amount or "de do" in it: that is an order. Not with a product: "maggi nahi
+    mila" is a customer's complaint."""
+    rest = _take(tokens, SHOW_ME)[0]  # the "do" of "dikha do" is not a 2
+    if any(_number(w) is not None for w in rest if w not in ("a", "an")) or _has(rest, GIVE) or any(romanise(w) in ALL_ITEM_WORDS for w in rest):
+        return None
+    return next((topic for topic, phrases in STORE if _has(tokens, phrases)), None)
 
 
 def _left(tokens: list[str], *phrases: list[list[str]], drop: set[str] = frozenset()) -> list[str]:

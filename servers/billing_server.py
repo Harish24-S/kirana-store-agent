@@ -6,14 +6,15 @@ Inspect:       uv run mcp dev servers/billing_server.py
 """
 import json
 import sys
-from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing_extensions import TypedDict
 
 from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common import report  # noqa: E402
 from common.db import get_conn, init_schema  # noqa: E402
+from common.report import rupees as _rupees  # noqa: E402
 
 mcp = FastMCP("billing")
 
@@ -21,11 +22,6 @@ mcp = FastMCP("billing")
 class BillItem(TypedDict):
     product_id: int
     qty: int
-
-
-def _rupees(x: float) -> int:
-    """Round to the nearest rupee, halves up (not banker's rounding)."""
-    return int(Decimal(str(x)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def _fmt(x: float) -> str:
@@ -172,6 +168,20 @@ def get_bill(bill_id: int) -> dict:
     with get_conn() as conn:
         bill = _load(conn, bill_id)
         return _view(bill, conn) if bill else {"error": f"bill_id {bill_id} not found"}
+
+
+@mcp.tool()
+def sales_summary(day: str = "today") -> dict:
+    """How the shop is selling. day: "today", "yesterday" or YYYY-MM-DD. Only confirmed bills count.
+    Returns {date, total, bills, average_bill, items_sold, top_products: the 3 sold most [{product_id, name, category, qty, amount}],
+    day_before: the same four numbers one day earlier, for today only up to the same clock time (until),
+    change_percent: {total, bills, average_bill, items_sold}, null where the day before had none} or {error}.
+    """
+    try:
+        with get_conn() as conn:
+            return report.sales_summary(conn, day)
+    except ValueError:
+        return {"error": f"day must be today, yesterday or YYYY-MM-DD, not {day!r}"}
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 // Uses real answers of the server, recorded with PARSER_MODE=rules (e2e/recorded.json).
 import { describe, expect, it } from "vitest";
 import recorded from "../../e2e/recorded.json";
+import { steps } from "../components/Bars";
 import { initial, reducer } from "./reducer";
-import type { Bill, Bootstrap, Confirmed, ScreenAction, State } from "./types";
+import type { Bill, Bootstrap, Confirmed, ScreenAction, State, Store } from "./types";
 
 const data = recorded.bootstrap as Bootstrap;
 const batch = (answer: { actions: unknown[] }, turn: string) =>
@@ -121,6 +122,39 @@ describe("the page itself", () => {
   it("a reset forgets the calls too", () => {
     expect(reducer(confirmed, { page: "shop_reset" }).callCount).toBe(0);
   });
+});
+
+describe("the store page", () => {
+  const sales = batch(recorded.store.sales, "q1");
+  const owner = reducer(reducer(reducer(initial, { page: "loaded", data }), { command: "view_changed", payload: { view: "store" } }), { page: "opened", session: "s3" });
+
+  it("a question opens it, with the question, and leaves the bill open", () => {
+    const s = play(ordered, sales);
+    expect([s.view, s.asked!.kind, s.bill]).toEqual(["store", "sales", ordered.bill]);
+    expect(s.captions.slice(s.since).map((c) => c.who)).toEqual(["customer", "agent"]);
+  });
+  it("the button opens it without the old conversation", () => {
+    const s = reducer(ordered, { command: "view_changed", payload: { view: "store" } });
+    expect(s.captions.slice(s.since)).toEqual([]);
+  });
+  it("the same question again marks its place again, but the same answer twice does not", () => {
+    const once = play(owner, sales);
+    expect(play(once, sales.filter((a) => a.command === "store_card")).asked).toBe(once.asked);
+    expect(play(once, batch(recorded.store.sales, "q2")).asked).not.toBe(once.asked);
+  });
+  it("an order said there, with no customer chosen, opens the counter for a new one", () => {
+    const s = play(owner, [{ id: "o:1", command: "view_changed", payload: { view: "counter" } }, { id: "o:2", command: "bill_updated", payload: { bill } }]);
+    expect([s.view, s.customer!.id, s.bill!.total]).toEqual(["counter", 0, 85]);
+  });
+  it("a reset takes the old numbers away", () => {
+    const s = reducer(owner, { page: "store", data: recorded.store.after as Store });
+    expect(s.store!.sales.total).toBe(411);
+    expect(reducer(s, { page: "shop_reset" }).store).toBeNull();
+  });
+});
+
+describe("the scale of the chart", () => {
+  it.each([[411, [0, 200, 400, 600]], [4000, [0, 1000, 2000, 3000, 4000]], [0, [0, 1]]])("%i", (max, scale) => expect(steps(max)).toEqual(scale));
 });
 
 describe("a new customer's name", () => {

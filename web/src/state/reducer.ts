@@ -16,8 +16,10 @@ export const initial: State = {
   swaps: {},
   calls: [],
   callCount: 0,
-  cards: {},
   view: "counter",
+  store: null,
+  asked: null,
+  since: 0,
   ready: false,
   serverDown: false,
   online: true,
@@ -37,6 +39,8 @@ const cleared = {
   done: null,
   naming: null,
   captions: [],
+  asked: null,
+  since: 0,
   replyStale: false,
   focus: [],
   swaps: {},
@@ -106,11 +110,17 @@ function applyAction(s: State, a: ScreenAction): State {
       return same(naming, s.naming) ? s : { ...s, naming };
     }
 
-    case "view_changed":
-      return s.view === a.payload.view ? s : { ...s, view: a.payload.view };
+    case "view_changed": {
+      const { view } = a.payload;
+      if (s.view === view) return s;
+      // An order said to her on the store page, where nobody had chosen a customer: it belongs to somebody new
+      if (view === "counter") return { ...s, view, asked: null, customer: s.customer ?? (s.session ? s.customers.find((c) => !c.id) ?? null : null) };
+      // She opens the page to answer (then the question is part of it), or somebody tapped the button
+      return { ...s, view, since: a.id ? Math.max(0, s.captions.findLastIndex((c) => c.who === "customer")) : s.captions.length };
+    }
 
     case "store_card":
-      return same(s.cards[a.payload.kind], a.payload) ? s : { ...s, cards: { ...s.cards, [a.payload.kind]: a.payload } };
+      return s.asked && same(s.asked, { ...a.payload, id: a.id }) ? s : { ...s, asked: { ...a.payload, id: a.id } };
 
     case "caption": {
       if (a.id && s.captions.slice(0, -1).some((c) => c.id === a.id)) return s;
@@ -165,8 +175,10 @@ function applyPage(s: State, e: PageEvent): State {
       return { ...s, ...cleared, voice: quiet(s), customer: null };
     case "put_back": // what she fetched goes back to its place on the shelf
       return { ...s, focus: [] };
+    case "store":
+      return { ...s, store: e.data };
     case "shop_reset":
-      return { ...s, ...cleared, voice: quiet(s), customer: null, calls: [], callCount: 0, cards: {}, view: "counter" };
+      return { ...s, ...cleared, voice: quiet(s), customer: null, calls: [], callCount: 0, store: null, view: "counter" };
     case "lang":
       return { ...s, lang: e.lang };
     case "calls":

@@ -241,7 +241,7 @@ def test_heard_the_total():
 def test_yes_after_another_reply():
     async def story(c, _):
         await c.say("do maggi dena")
-        assert "जल्दी आ रही है" in (await c.say("aaj kitni bikri hui"))[0]  # not "shall I confirm?"
+        assert "आज" in (await c.say("aaj kitni bikri hui"))[0]  # not "shall I confirm?"
         assert (await c.say("theek hai"))[0] == ASK and c.counter.bill
 
     call(story)

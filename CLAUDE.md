@@ -7,14 +7,14 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 ## Folders
 
 - `servers/`: 4 MCP servers over stdio (inventory, billing, customer_memory, supplier). All prices, totals and stock come from here.
-- `common/`: `db.py` (SQLite connection, schema, `run_effect` = once per bill), `text.py` (Roman + Devanagari normalising, typo matching)
+- `common/`: `report.py` (every number about the shop; the MCP tools and `GET /api/store` call the same functions), `db.py` (SQLite connection, schema, `run_effect` = once per bill), `text.py` (Roman + Devanagari normalising, typo matching)
 - `agent/`, new turn engine: `engine.py` (`StoreEngine`, `CounterSession`, `handle()` yields Say/Show), `parser.py` (words -> JSON: rules, one LLM call, rules again), `phrases.py` (every reply, spoken and on screen), `listening.py` (is a sentence in a call meant for her), `names.py` (a customer's own name in a sentence; rules only), `shop_words.py` (general words per category, groceries we do not keep, needs; words only), `llm_budget.py` (requests per model per 24 h)
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
 - `agent/`, only for the Streamlit app: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain.
 - `web/`: the page (Vite, React, TypeScript, plain CSS, one CSS file per component). `src/state/`: `reducer.ts` (every screen action), `useShop.ts` (requests, one queue), `types.ts` (the API); `words.ts` (all page text), `goods.ts` (how each product looks on the shelf), `theme.css` (colours, sizes). `src/voice/`: `call.ts` (what a call is doing; no browser in it), `client.ts` (the only file that knows the two voice packages; its own chunk), `useVoice.ts` (the hook), `settings.ts`, `sounds.ts`, `level.ts`. `e2e/`: `recorded.json` (real server answers), `shots.spec.ts` (every screen in 3 sizes), `flow.spec.ts` (typing), `voice.spec.ts` (a call; `voice.ts` replaces the client chunk with a stub)
 - `legacy/`: the Streamlit UI (`app.py`, `dashboard.py`, `ui_common.py`). Its packages are in the `legacy` dependency group, and the server must not import them
-- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers; `test_smart.py`: regulars, second substitutes, small talk; `test_mishear.py`: names with one wrong sound (`-s` prints the counts); `test_this.py`: "yeh", "isko" after a tap; `test_what_we_have.py`: brands we do not have, "what do you have", needs, things we do not sell; `test_background.py`: chatter in the shop, and when a spoken "haan" confirms; `test_new_customer.py`: names, saving, the second visit, private and shared
+- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers; `test_smart.py`: regulars, second substitutes, small talk; `test_mishear.py`: names with one wrong sound (`-s` prints the counts); `test_this.py`: "yeh", "isko" after a tap; `test_what_we_have.py`: brands we do not have, "what do you have", needs, things we do not sell; `test_background.py`: chatter in the shop, and when a spoken "haan" confirms; `test_new_customer.py`: names, saving, the second visit, private and shared; `test_report.py`: the shop's numbers against the rules of legacy/dashboard.py; `test_store.py`: the owner's questions, lost sales, the store endpoint
 - `docs/DEPLOY.md`: settings for a public link
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation (written when it was in the root folder)
 
@@ -75,7 +75,15 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - A turn cut off while parsing is cancelled; after that it finishes in the background. The same sentence again (or a longer one that starts with it) starts from the bill as it was before.
 - Confirm re-checks stock first. If another customer bought it meanwhile, the bill is corrected and the customer is asked again.
 - A cancelled draft stays in `bills` with no items, so its id is never reused.
-- The engine does not write `missed_demand` rows yet (only Streamlit does).
+
+## The owner's questions
+
+- Topics (`store_topic`): sales, low_stock, reorders, due_today, missed, requests. `_store_topic` in the parser finds them by rules, before any model, but not with an amount, "de do" or a product word.
+- A turn yields `view_changed{store}`, one `store_card` and one Say. The rows of the card are not shown: the page marks the section and reads `GET /api/store` again.
+- A plain "haan" after such an answer never confirms the bill: she asks for the confirmation again and the counter comes back (`aside`).
+- `CounterSession.view` is the view the page has open. The page tells it with `view_opened`. If it is the store, an order brings the counter back, and a call greets with "dukaan ke baare mein poochiye".
+- Missed demand: one row per product and `order_ref` (unique index), written when she finds it out of stock. A question ("amul doodh hai?") counts too. The substitute is filled in when the order is confirmed. Missed demand and requests cover 7 days with today.
+- Supplier phones stay out here too: `wa_link` has no number.
 
 ## New customers' names
 
@@ -122,6 +130,15 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - DEMO_KEY is asked for once and kept in memory only. Never build it into the page.
 - Key M shows the MCP strip, but not while typing (Esc first).
 - After a server answer changes shape, record `e2e/recorded.json` again (PARSER_MODE=rules, temp DB).
+
+## Store page
+
+- Without a customer the page needs no session until somebody asks something: `forOwner()` in `useShop.ts` opens one for customer 0 and drops its greeting. Going to Counter without an order throws it away; an order said there makes it the new customer's.
+- `state.asked` is the last `store_card` with its id: the same question again marks the section again. `state.since` is the caption from which the talk panel shows the conversation there.
+- New numbers: when the page opens, after each answer, confirmed order and "Mark as sent", and every minute.
+- All rules in `StorePage.css` and `StoreBooks.css` start with `.numbers` or `.store`, because the CSS of every component is global: `.rows` is the bill's.
+- `Bars.tsx` is the chart: no numbers on the bars except today's, the rest in the tip (pointer, arrow keys) and a hidden table.
+- The texts of "How is this calculated?" are `HOW` in `words.ts`. Change them together with `common/report.py`.
 
 ## Call in the page
 
@@ -183,4 +200,5 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: answers for customers who do not know the shop: other brands, "kya kya milta hai", needs, things we do not sell (saved for the owner). Rules only, no model requests and no live call. Tests: 1023 Python, 26 reducer, 57 in the browser. Not tried live yet: how the recogniser writes brands we do not have. Nothing shows the saved requests yet.
 - 2027-01-02: voice in the page. Four test calls against the real Voqalize with a recorded Hindi voice (PARSER_MODE=rules, temp DB, no model requests): demo order ₹85, a change while she talked, chatter ignored, confirm, typing, shelf tap, language switch, too_noisy and hold to talk all worked. She stopped 0.36 and 0.75 s after the customer began to talk over her, and the first words were kept. "भैया" heard as "या" or "भैरया" is no longer an item. Tests: 1032 Python, 53 unit, 96 in the browser. Not tried: a person at the laptop's own microphone and speaker (echo, noise), a real phone.
 - 2027-01-02: new customers are remembered by name: asked once after the order, a known name is asked about, the order moves to the customer, and the next visit offers it again. Private mode for a public link. Rules only, no model requests and no live call. Tests: 1106 Python, 56 unit, 127 in the browser. On a busy computer the browser tests time out with 6 workers; `npx playwright test --workers=3` is steadier. Not tried live: how the recogniser writes names.
-- Next: the owner's voice test and noise test (scores go in README), fix the slowest thing in those calls, then the Store page with real answers for the store topics (now "coming soon").
+- 2027-01-02: owner's side: questions about sales, stock, reorders, regulars and lost sales, and the Store page (numbers, messages, four tabs). Rules only, no model requests and no live call. Demo order on the real server and page: sales ₹326 to ₹411, Maggi 3 left, Amul under lost sales, 2 messages, then "aaj kitna bika?". Tests: 1163 Python, 64 unit, 163 in the browser. On the busy computer some timed out or failed on timing and passed when run again. Not tried live: the owner's questions by voice.
+- Next: the owner's voice test and noise test (scores go in README), then fix the slowest thing in those calls.

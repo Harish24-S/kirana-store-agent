@@ -1,6 +1,6 @@
 // How the page behaves when it is used, with the same recorded answers as the screenshots.
 import { expect, test } from "@playwright/test";
-import { cards, confirmedNew, DEMO, mockApi, recorded, say, start } from "./mock";
+import { cards, confirmedNew, DEMO, mockApi, openStore, recorded, say, start } from "./mock";
 
 test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -117,7 +117,7 @@ test("a failed turn keeps the bill, and Try again sends the same words", async (
   await expect(page.getByText("Mother Dairy Toned Milk", { exact: false }).first()).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("What just happened")).toBeVisible();
-  expect(mock.seen.at(-1)!.body.text).toBe("haan, confirm kar do");
+  expect(mock.seen.filter((s) => s.path === "/api/turn").at(-1)!.body.text).toBe("haan, confirm kar do");
 });
 
 test("a server that wakes up: the page opens by itself", async ({ page }) => {
@@ -189,3 +189,63 @@ for (const [width, height] of [[1024, 768], [820, 1180], [1920, 1080], [360, 640
     expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height]);
   });
 }
+
+test("the store page works by clicking alone, with the voice off and no customer chosen", async ({ page }) => {
+  const mock = await openStore(page);
+  await expect(page.locator(".huge")).toHaveText("₹411");
+  await expect(page.locator(".order")).toContainText("Maggi 2-Minute Noodles 70g3 in stock");
+  await expect(page.locator(".lost")).toContainText("Amul Taaza Milk 500ml");
+  await expect(page.locator(".lost")).toContainText("Colgate7 times");
+  // A message: opens WhatsApp without a number, then it is marked as sent
+  const messages = page.locator(".messages .message");
+  await expect(messages).toHaveCount(2);
+  expect(await messages.first().getByRole("link", { name: "Open in WhatsApp" }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  await messages.first().getByRole("button", { name: "Mark as sent" }).click();
+  await expect(messages).toHaveCount(1);
+  expect(mock.seen.some((s) => s.path === "/api/session")).toBe(false); // none of this needs one
+  await page.getByRole("tab", { name: "Reorders" }).click();
+  await expect(page.getByRole("tabpanel").getByRole("button", { name: "Mark as sent" })).toHaveCount(1);
+  await page.getByRole("tab", { name: "Bills" }).click();
+  await page.getByRole("button", { name: /Rohan Sharma/ }).first().click();
+  await expect(page.getByRole("tabpanel")).toContainText("2 x Maggi 2-Minute Noodles 70g");
+  await page.getByRole("tab", { name: "Customers" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("5 visits");
+  await page.getByRole("button", { name: "How is this calculated? Average bill" }).click();
+  await expect(page.getByText("divided by the number of bills")).toBeVisible();
+});
+
+test("an example question: a session for nobody, the answer, and its place marked for two seconds", async ({ page }) => {
+  const mock = await openStore(page, { turns: [{ body: recorded.store.requests }] });
+  await page.getByRole("button", { name: "Log kya maang rahe hain?" }).click();
+  await expect(page.getByText("Is hafte Colgate 7 baar maanga gaya")).toBeVisible();
+  await expect(page.locator(".lost.marked")).toBeInViewport();
+  await expect(page.locator(".marked")).toHaveCount(0, { timeout: 3500 });
+  expect(mock.seen.filter((s) => s.body).map((s) => [s.path, s.body.customer_id ?? s.body.event ?? s.body.text])).toEqual(
+    [["/api/session", 0], ["/api/tap", "view_opened"], ["/api/turn", "Log kya maang rahe hain?"]]);
+  expect(mock.seen.filter((s) => s.path === "/api/store").length).toBeGreaterThan(1); // new numbers with the answer
+  await page.getByRole("button", { name: "Counter", exact: true }).click();
+  await expect(page.getByText("Who's at the counter?")).toBeVisible();
+});
+
+test("a question in the middle of an order: the bill is still there afterwards", async ({ page }) => {
+  await mockApi(page, { turns: [{ body: recorded.order }, { body: recorded.store.sales }], tap: () => ({ body: { actions: [] } }) });
+  await start(page);
+  await say(page, DEMO);
+  await page.getByRole("button", { name: "Confirm ₹85" }).waitFor();
+  await say(page, "Aaj kitna bika?");
+  await expect(page.getByText("Maggi sabse zyada biki")).toBeVisible();
+  await expect(page.locator(".sales.marked")).toBeVisible();
+  await page.getByRole("button", { name: "Counter", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Confirm ₹85" })).toBeVisible();
+});
+
+test("the owner's session has ended: Start again, and the next question works", async ({ page }) => {
+  const gone = { status: 404, body: { error: "session_gone", message: "This session has ended. Please start again." } };
+  const mock = await openStore(page, { turns: [gone, { body: recorded.store.sales }] });
+  await say(page, "Aaj kitna bika?", "Type a question");
+  await page.getByRole("button", { name: "Start again" }).click();
+  await expect(page.getByText("Dukaan ke baare mein poochiye")).toBeVisible();
+  await say(page, "Aaj kitna bika?", "Type a question");
+  await expect(page.getByText("Maggi sabse zyada biki")).toBeVisible();
+  expect(mock.seen.filter((s) => s.path === "/api/session")).toHaveLength(2);
+});

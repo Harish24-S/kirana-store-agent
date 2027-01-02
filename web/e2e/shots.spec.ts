@@ -1,6 +1,6 @@
 // Every screen at the three sizes, to be looked at by a person: npm run shots, then open e2e/shots/.
 import { expect, type Page, test } from "@playwright/test";
-import { cards, confirmedNew, DEMO, mockApi, recorded, say, start } from "./mock";
+import { cards, confirmedNew, DEMO, mockApi, openStore, recorded, say, start } from "./mock";
 import { callStarts, hum, mockVoice, plays, tell } from "./voice";
 
 const SIZES = [[1440, 900], [1280, 720], [390, 844]] as const;
@@ -232,10 +232,30 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await page.getByText("Saved to Suresh's history").waitFor();
     await settled(page);
   },
-  "d-store": async (page) => {
-    await mockApi(page);
-    await page.goto("/");
-    await page.getByRole("button", { name: "Store", exact: true }).click();
+  "s1-store": async (page) => { await openStore(page); await settled(page); },
+  ...Object.fromEntries((["sales", "low", "reorders", "requests"] as const).map((kind, i) => [`s${i + 2}-asked-${kind}`, async (page: Page) => {
+    const answer = recorded.store[kind];
+    await openStore(page, { turns: [{ body: answer }] });
+    await say(page, answer.actions[0].payload.text!, "Type a question");
+    await page.locator(".numbers .marked").waitFor();
+    await page.waitForTimeout(900); // the page scrolls there
+  }])),
+  ...Object.fromEntries(["Products", "Customers", "Bills", "Reorders"].map((tab, i) => [`s${i + 6}-${tab.toLowerCase()}`, async (page: Page) => {
+    await openStore(page);
+    await page.getByRole("tab", { name: tab }).click();
+    if (tab === "Bills") await page.locator(".bills button").first().click();
+    await page.locator(".books").evaluate((e) => e.scrollIntoView());
+    await settled(page);
+  }])),
+  "sa-tip": async (page) => {
+    await openStore(page);
+    await page.locator(".bars rect").nth(5).hover();
+    await page.locator(".bars .tip").waitFor();
+  },
+  "sb-no-messages": async (page) => {
+    await openStore(page, { store: recorded.store.before as typeof recorded.store.after });
+    await page.locator("[data-place=messages]").evaluate((e) => e.scrollIntoView());
+    await settled(page);
   },
 };
 

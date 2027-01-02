@@ -32,6 +32,7 @@ for folder in (ROOT, ROOT / "scripts"):
         sys.path.insert(0, str(folder))
 from agent.engine import CounterSession, Show, StoreEngine, device_id, seen_by  # noqa: E402
 from agent.phrases import Say, compose, short_name  # noqa: E402
+from common import report  # noqa: E402
 from common.db import get_conn, init_schema  # noqa: E402  (loads .env)
 from seed import seed  # noqa: E402
 from voice.brain import EVENTS, apply_tap, brain_factory  # noqa: E402
@@ -44,7 +45,7 @@ VOICE_RETRY_SECONDS = 5.0
 WEB = ROOT / "web" / "dist"
 MAX_BODY = 10_000  # bytes
 LIMITS = {  # kind: (requests, seconds) per IP
-    "turn": (30, 60), "voice": (20, 600), "tap": (120, 60), "session": (30, 60), "bootstrap": (60, 60), "reset": (10, 60)}
+    "turn": (30, 60), "voice": (20, 600), "tap": (120, 60), "session": (30, 60), "bootstrap": (60, 60), "store": (60, 60), "reset": (10, 60)}
 TAPS = {e.__voqal_event__: e for e in EVENTS}
 MESSAGES = {  # error code: (status, what the page can show)
     "bad_request": (422, "That request was not understood."),
@@ -52,11 +53,11 @@ MESSAGES = {  # error code: (status, what the page can show)
     "too_large": (413, "That request is too large."),
     "too_many": (429, "Too many requests. Please wait a moment."),
     "unknown_customer": (404, "We don't know this customer."),
+    "unknown_draft": (404, "We don't know this message."),
     "session_gone": (404, "This session has ended. Please start again."),
     "not_found": (404, "Not found."),
     "not_allowed": (405, "Not allowed."),
     "forbidden": (403, "Wrong or missing key."),
-    "not_built": (501, "Not built yet."),
     "unavailable": (503, "The shop is not answering. Please try again."),
     "server_error": (500, "Something went wrong. Please try again."),
     "busy": (409, "Someone else is talking to the shop right now. Please type, or try again in a minute."),
@@ -219,6 +220,11 @@ class TapIn(BaseModel):
     payload: dict
 
 
+class SentIn(BaseModel):
+    draft_id: int = Field(ge=1, le=2**31)
+    session_id: SessionId | None = None  # only so that the tool call is in its trace
+
+
 class VoiceStart(BaseModel):
     session_id: SessionId
     lang: Literal["hi", "en"] | None = None  # the language she listens in first; None = the one the session is in
@@ -360,9 +366,29 @@ def create_app(parser=None) -> FastAPI:
             raise ApiError("bad_request") from None
         return {"actions": [as_actions(e) for e in await apply_tap(app.state.engine, s, tapped, copy=True)]}
 
-    @app.get("/api/store/{topic}")
-    async def store(topic: str):
-        raise ApiError("not_built")
+    @app.get("/api/store", dependencies=[limit("store")])
+    async def store(request: Request):
+        """Everything on the store page, from the functions that the voice's tools use (common/report.py)."""
+        who = seen_by(device_of(request))
+
+        def read() -> dict:
+            conn = get_conn()
+            try:
+                return report.everything(conn, who)
+            finally:
+                conn.close()
+
+        async with app.state.engine.working():
+            return await asyncio.to_thread(read)
+
+    @app.post("/api/store/sent", dependencies=[limit("tap")])
+    async def sent(body: SentIn):
+        """"Mark as sent" under a reorder message. It works without a session, as the store page does."""
+        engine = app.state.engine
+        out, events = await engine.mark_sent(body.draft_id, engine.find_session(body.session_id) if body.session_id else None)
+        if not out.get("ok"):
+            raise ApiError("unknown_draft" if "not found" in out.get("error", "") else "unavailable")
+        return {"draft_id": body.draft_id, "status": "sent", "actions": [as_actions(e) for e in events]}
 
     @app.post("/api/reset", dependencies=[limit("reset")])
     async def reset(request: Request):

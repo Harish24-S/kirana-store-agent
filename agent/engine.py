@@ -42,16 +42,19 @@ from agent import listening, names  # noqa: E402
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
 from agent.parser import (ALL_ITEM_WORDS, Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, declines, detect_lang, offer_answer, romanise, says_confirm,  # noqa: E402
                           spoken_word, without_chatter)
-from agent.phrases import Called, FullName, Heard, Kinds, N, Name, Names, P, Rs, Say, Wali, Words, compose, first_name, short_name  # noqa: E402
-from agent.shop_words import DESCRIBING, KINDS, NEEDS, find_absent, find_rival, last_kind  # noqa: E402
-from common.text import norm  # noqa: E402
+from agent.phrases import Called, Count, FullName, Heard, Kinds, N, Name, Names, P, People, Rs, Say, Sold, Wali, Words, compose, first_name, short_name  # noqa: E402
+from agent.shop_words import ABSENT, DESCRIBING, KINDS, NEEDS, find_absent, find_rival, last_kind  # noqa: E402
+from common.text import norm, sound, sound_hi  # noqa: E402
 
 log = logging.getLogger(__name__)
 MAX_SESSIONS = 200  # remembered for switching between voice and typing; the one unused for longest is forgotten first
 SESSION_TTL = 30 * 60  # seconds without a sentence or a tap until a session is forgotten
 CALL_TIMEOUT = 10.0  # seconds for one MCP call
+CARD_ROWS = 8  # a store_card goes through the voice channel; the page reads the whole list from /api/store
+NOT_ABOUT_THE_COUNTER = ("store", "repeat", "wait", "greeting", "other")  # after these the store page stays open
 READS = {"search_products", "check_stock", "suggest_alternatives", "get_low_stock", "get_top_seller", "list_products", "list_catalog",
          "get_bill", "list_customers", "find_by_name",
+         "sales_summary", "stock_outlook", "missed_demand", "top_requests", "due_today",
          "find_customer", "get_customer", "get_purchase_history", "get_last_purchased", "get_supplier_for_products", "list_reorder_drafts"}
 NEW_CUSTOMERS = ("shared", "private")
 SERVERS = dict(zip(["inventory", "billing", "customer_memory", "supplier"], SERVER_FILES))
@@ -107,6 +110,10 @@ class CounterSession:
     unsaved: list[int] = field(default_factory=list)  # confirmed bills of this session that are still the walk-in's
     not_them: set[int] = field(default_factory=set)  # known customers of that name who they are not
     last_bill: list[dict] = field(default_factory=list)  # [{product_id, name, qty}] of their latest order, for the greeting
+    view: str = "counter"  # which page is open: counter or store
+    aside: str | None = None  # the store topic she has just answered: a "haan" after it is not about the bill
+    order_ref: str = field(default_factory=lambda: uuid.uuid4().hex)  # one per order, so a lost sale is written down once
+    missed: set[int] = field(default_factory=set)  # out-of-stock products written down for this order
     added_here: bool = False  # they gave their name at this counter
     last_order: dict | None = None  # payload of the last order_confirmed
     last_parse: ParseResult | None = None
@@ -123,7 +130,7 @@ class CounterSession:
     def snapshot(self) -> dict:
         return {"qtys": self.qtys(), "tags": dict(self.tags), "swaps": dict(self.swaps), "last_product": self.last_product,
                 "this": self.this, "offer": self.offer, "question": self.question, "refused": set(self.refused), "noes": self.noes,
-                "naming": self.naming, "name": self.name}
+                "naming": self.naming, "name": self.name, "aside": self.aside}
 
     def heard_language(self, lang: str) -> None:
         self.other_language = self.other_language + 1 if lang != self.language else 0
@@ -133,6 +140,9 @@ class CounterSession:
     def clear_bill(self) -> None:
         self.bill, self.last_product = None, None
         self.tags, self.swaps = {}, {}
+
+    def next_order(self) -> None:
+        self.order_ref, self.missed = uuid.uuid4().hex, set()
 
 
 def device_id(token: str | None) -> str:
@@ -412,6 +422,9 @@ class StoreEngine:
         if s.bill:
             s.last_say = compose(s.language, [], ("other_open", {"total": Rs(s.bill["total"])}))
             return s.last_say
+        if s.view == "store":
+            s.last_say = compose(s.language, [], "welcome_owner")
+            return s.last_say
         known = bool(s.visits) and not s.walk_in
         ending: tuple[str, dict] | str = ("welcome_back", {"name": Name(s.customer)}) if known else "welcome_new"
         if known and s.weekly and not s.last_order:
@@ -495,6 +508,8 @@ class StoreEngine:
                     s.usual, s.weekly, s.last_order, s.last_turn = None, None, None, None
                     s.offer, s.question, s.last_say, s.refused = [], None, None, set()
                     s.noes, s.noted = 0, set()
+                    s.aside = None
+                    s.next_order()
                     s.name, s.naming, s.asked_name, s.unsaved, s.not_them, s.last_bill = None, None, None, [], set(), []
                     _deliver(s, Show("bill_updated", {"bill": None}), lambda event: None)
             self.products = {p["product_id"]: p for p in (await self._need("inventory", "list_products", {}))["products"]}
@@ -594,13 +609,16 @@ class StoreEngine:
                 before = session.last_turn["before"] if redo else session.snapshot()
                 may_confirm = may_confirm or says_confirm(text) or redo and session.last_turn["may_confirm"]
                 session.last_turn = state["turn"] = {"text": full_text, "kind": kind, "before": before, "heard": False, "may_confirm": may_confirm}
-                session.offer, session.question = [], None  # any other sentence ends it
+                session.offer, session.question, session.aside = [], None, None  # any other sentence ends it
                 if parsed.turn.intent not in ("repeat", "wait"):
                     session.naming = None
                 if told and told.get("name") and not only_name and session.walk_in:  # the order first; she asks about the name after it
                     session.name = told["name"]
                 session.noes = before["noes"] if parsed.turn.intent in ("repeat", "wait") and not answer else 0
                 _turn.set(_Turn(session, emit, redo))
+                if only_name or answer or parsed.turn.intent not in NOT_ABOUT_THE_COUNTER and (
+                        session.bill or not self._about_the_answer(session, text, parsed.turn, before)):
+                    self._open_view(session, "counter", emit)
                 try:
                     if only_name:
                         session.heard_language(parsed.turn.lang)
@@ -647,8 +665,11 @@ class StoreEngine:
         items = [i.model_copy(update={"say": say}) for i in turn.items if (say := without_chatter(i.say)) or not i.say or i.ref]
         if turn.intent not in ("confirm", "cancel", "done", "repeat", "wait"):  # "ok" says nothing about the language
             s.heard_language(turn.lang)
+        if self._about_the_answer(s, text, turn, before) and not s.bill:  # "Rakhna shuru karein?" - "haan"
+            emit(compose(s.language, [], "store_listed" if before["aside"] == "requests" else "as_you_like"))
+            return
         half_done = s.bill is not None and s.bill["status"] == "confirmed"  # a confirm stopped by an error: finish it first
-        if turn.intent == "confirm" and s.bill and not half_done and not s.last_turn["may_confirm"]:
+        if turn.intent == "confirm" and s.bill and not half_done and (not s.last_turn["may_confirm"] or self._about_the_answer(s, text, turn, before)):
             emit(compose(s.language, [], self._total_ask(s)))
         elif turn.intent == "confirm" or (half_done and turn.intent in (
                 "order", "change", "cancel", "another", "insist", "replace")):
@@ -692,13 +713,117 @@ class StoreEngine:
         elif turn.intent == "replace" and items:
             await self._replace_last(s, text, items[0], before, emit)
         elif turn.intent == "store":
-            emit(compose(s.language, [], "store_soon"))
+            await self._store(s, turn.store_topic, text, emit)
         elif s.bill:
             emit(compose(s.language, [], ("other_open", {"total": Rs(s.bill["total"])})))
         elif declines(text):  # "aur kuch chahiye?" - "nahi"
             emit(compose(s.language, [], "as_you_like"))
         else:
             emit(compose(s.language, [], "greeting" if turn.intent == "greeting" else "other"))
+
+    # ---------- questions of the owner ----------
+
+    @staticmethod
+    def _open_view(s: CounterSession, view: str, emit) -> None:
+        """The store page is shown again on every question, also if it is open: the page may have been switched by hand."""
+        if view == "store" or s.view != view:
+            emit(Show("view_changed", {"view": view}))
+        s.view = view
+
+    @staticmethod
+    def _about_the_answer(s: CounterSession, text: str, turn, before: dict) -> bool:
+        """A plain "haan" right after an answer about the shop is not a yes to the bill. "confirm kar do" is."""
+        return turn.intent == "confirm" and bool(before["aside"]) and not says_confirm(text)
+
+    async def _store(self, s: CounterSession, topic: str, text: str, emit) -> None:
+        """One number in words; the page shows the rest. The open bill, if there is one, is not touched."""
+        title, rows, ending = await {"sales": self._store_sales, "low_stock": self._store_low, "reorders": self._store_reorders, "due_today": self._store_due,
+                                     "missed": self._store_missed, "requests": self._store_requests}[topic](s, text)
+        self._open_view(s, "store", emit)
+        emit(Show("store_card", {"kind": topic, "title": title, "rows": rows[:CARD_ROWS]}))
+        s.aside = topic
+        emit(compose(s.language, [], ending))
+
+    async def _store_sales(self, s: CounterSession, text: str):
+        d = await self._need("billing", "sales_summary", {"day": "today"})
+        if not d["bills"]:
+            return "Today's sales", [d], "store_no_sales"
+        top = self._product(d["top_products"][0]["product_id"], d["top_products"][0]["name"]) if d["top_products"] else None
+        if not top:  # a bill whose purchases are not saved yet
+            return "Today's sales", [d], ("store_sales_only", {"bills": Count(d["bills"], "bills"), "total": Rs(d["total"])})
+        return "Today's sales", [d], ("store_sales", {"bills": Count(d["bills"], "bills"), "total": Rs(d["total"]), "a": Called(top), "sold": Sold(top)})
+
+    async def _store_low(self, s: CounterSession, text: str):
+        items = (await self._need("inventory", "stock_outlook", {}))["items"]
+        if not items:
+            return "Order these today", [], "store_low_none"
+        first = Called(self._product(items[0]["product_id"], items[0]["name"]))
+        return "Order these today", items, ("store_low_one", {"a": first}) if len(items) == 1 else ("store_low", {"things": Count(len(items), "things"), "a": first})
+
+    async def _store_reorders(self, s: CounterSession, text: str):
+        d = await self._need("supplier", "list_reorder_drafts", {"limit": CARD_ROWS})
+        title, waiting = "Reorder messages", [x for x in d["drafts"] if x["status"] == "draft"]
+        if who := next((x for x in d["suppliers"] if self._names_supplier(text, x)), None):
+            n, name = who["to_send"], {"s": Heard(first_name(who["supplier"]), who["spoken_hi"] or first_name(who["supplier"]))}
+            waiting = [x for x in waiting if x["supplier"] == who["supplier"]]
+            return title, waiting, ("store_drafts_of", {**name, "messages": Count(n, "messages")}) if n > 1 else ("store_draft_one_of" if n else "store_draft_none_of", name)
+        if n := d["to_send"]:
+            return title, waiting, ("store_drafts", {"messages": Count(n, "messages")}) if n > 1 else "store_draft_one"
+        low = len((await self._need("inventory", "stock_outlook", {}))["items"])
+        return title, [], ("store_draft_none", {"things": Count(low, "things")}) if low > 1 else "store_draft_nothing"
+
+    @staticmethod
+    def _names_supplier(text: str, supplier: dict) -> bool:
+        """"Gupta ji ka order", in any script: people say the first word of the supplier's name."""
+        first, hindi = norm(supplier["supplier"]).split()[0], norm(supplier["spoken_hi"])
+        return any(w in (first, hindi) or len(w) > 3 and sound(w) == sound(first) or bool(hindi) and sound_hi(w) == sound_hi(hindi) for w in _tokens(text))
+
+    async def _store_due(self, s: CounterSession, text: str):
+        who = (await self._need("customer_memory", "due_today", {"seen_by": seen_by(s.device)}))["customers"]
+        if not who:
+            return "Customers due today", [], "store_due_none"
+        return "Customers due today", who, ("store_due", {"customers": Count(len(who), "customers"), "people": People(who[:3])})
+
+    async def _store_missed(self, s: CounterSession, text: str):
+        d = await self._need("inventory", "missed_demand", {"days": 7})
+        if not d["requests"]:
+            return "Lost sales this week", [], "store_missed_none"
+        top = self._product(d["products"][0]["product_id"], d["products"][0]["name"])
+        return "Lost sales this week", d["products"], ("store_missed", {"times": Count(d["requests"], "times"), "total": Rs(d["value"]), "a": Called(top)})
+
+    async def _store_requests(self, s: CounterSession, text: str):
+        items = (await self._need("inventory", "top_requests", {"days": 7}))["items"]
+        if not items:
+            return "Customers asked for", [], "store_requests_none"
+        name = items[0]["name"]
+        known = ABSENT.get(tuple(name.split()))
+        return "Customers asked for", items, ("store_requests", {"w": Heard(name.capitalize(), known[2] if known else name), "times": Count(items[0]["times"], "times")})
+
+    async def mark_sent(self, draft_id: int, session: CounterSession | None = None) -> tuple[dict, list[Event]]:
+        """The owner has sent a reorder message. Returns the tool's answer and, with a session, its tool_called."""
+        events: list[Event] = []
+        before = _turn.set(_Turn(session, events.append) if session else None)
+        try:
+            async with self.working():
+                return await self.call("supplier", "mark_draft_sent", {"draft_id": draft_id}), events
+        finally:
+            _turn.reset(before)
+
+    async def _out_of_stock(self, s: CounterSession, product_id: int) -> None:
+        """A customer asked for something that is out of stock: one row per product and order, for "Lost sales". Asking "amul doodh hai?"
+        counts too: that is how people order. The order goes on, also if this fails."""
+        if product_id not in s.missed:
+            out = await self.call("inventory", "note_missed_demand", {"order_ref": s.order_ref, "product_id": product_id, "customer_id": s.customer.get("id")})
+            if out.get("ok"):
+                s.missed.add(product_id)
+
+    async def _took_instead(self, s: CounterSession, sold: set[int], swaps: dict[int, int]) -> None:
+        """The order is confirmed: now it is clear which substitutes they took."""
+        for pid in s.missed:
+            if swaps.get(pid) in sold:
+                await self.call("inventory", "note_missed_demand", {"order_ref": s.order_ref, "product_id": pid, "substitute_id": swaps[pid],
+                                                                    "customer_id": s.customer.get("id")})
+        s.next_order()
 
     @staticmethod
     def _this(s: CounterSession) -> int | None:
@@ -739,7 +864,8 @@ class StoreEngine:
             product = P(self._product(f["product_id"], f["name"]))
             s.this = f["product_id"]
             old = f.get("instead_of")
-            if gone := old or (product.product if f.get("gone") else None):
+            if gone := old or (self._product(f["product_id"], f["name"]) if f.get("gone") else None):
+                await self._out_of_stock(s, gone["product_id"])
                 emit(Show("item_focus", {"product_id": gone["product_id"], "state": "out_of_stock"}))
             if f.get("gone"):
                 notes.append(("no_stock", {"a": product}))
@@ -1076,6 +1202,7 @@ class StoreEngine:
             s.offer = [{"product_id": on_bill, "name": sub["name"], "keep": True}]
             s.question = compose(s.language, [], ("keep_it", {"a": P(self._product(gone)), "b": P(sub)}))
             emit(Show("item_focus", {"product_id": gone, "state": "out_of_stock"}))
+            await self._out_of_stock(s, gone)
             emit(s.question)
         elif any(m["product_id"] in s.qtys() for m in best):  # they have it already
             emit(compose(s.language, [], self._total_ask(s)))
@@ -1115,6 +1242,7 @@ class StoreEngine:
         if old or f.get("gone"):  # the one they want is out of stock: keep what there is
             gone = old or self._product(f["product_id"], f["name"])
             emit(Show("item_focus", {"product_id": gone["product_id"], "state": "out_of_stock"}))
+            await self._out_of_stock(s, gone["product_id"])
             await self._save(s, target, emit)
             emit(compose(s.language, [("no_stock", {"a": P(gone)})], self._total_ask(s)))
         elif f["product_id"] == line:
@@ -1224,6 +1352,7 @@ class StoreEngine:
             if f.get("gone"):  # out of stock and nothing to replace it
                 notes.append(("no_stock", {"a": P(product)}))
                 emit(Show("item_focus", {"product_id": pid, "state": "out_of_stock"}))
+                await self._out_of_stock(s, pid)
                 continue
             count, size = packs(item.qty, item.unit, product["name"])
             if size:
@@ -1237,6 +1366,7 @@ class StoreEngine:
                 s.tags[pid] = ("substitute", f"{short_name(old['name'])} ki jagah")
                 emit(Show("item_swapped", {"from_id": old["product_id"], "from_name": old["name"],
                                            "to_id": pid, "to_name": product["name"]}))
+                await self._out_of_stock(s, old["product_id"])
             else:
                 if f.get("swap_for"):  # they said yes to the one that stands in for it
                     self._mark_swap(s, f["swap_for"], pid)
@@ -1546,6 +1676,7 @@ class StoreEngine:
             s.bill = s.bill if "error" in now else now
             emit(compose(s.language, [], "confirm_failed"))
             return
+        await self._took_instead(s, {l["product_id"] for l in done["bill"]["lines"]}, dict(s.swaps))
         s.last_order = {"bill": self._view(s, done["bill"]), **{k: done[k] for k in ("stock", "low", "reorders")}}
         s.clear_bill()
         s.usual, s.refused, s.this = None, set(), None  # the history has a new visit

@@ -160,3 +160,24 @@ test("End call ends it, and the button starts a new one", async ({ page }) => {
   await page.locator(".mic").click();
   await expect(page.locator(status)).toHaveText("Listening");
 });
+
+test("the owner asks by voice: the store page opens, marks the place, and a tap on Counter reaches the call", async ({ page }) => {
+  await mockVoice(page);
+  await callStarts(page);
+  await plays(page, recorded.store.sales);
+  await expect(page.getByText("Maggi sabse zyada biki")).toBeVisible();
+  await expect(page.locator(".sales.marked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "End call" })).toBeVisible();
+  await page.getByRole("button", { name: "Counter", exact: true }).click();
+  await expect.poll(async () => JSON.stringify(await sent(page))).toContain("view_opened");
+});
+
+test("the microphone on the store page starts a call before anybody chose a customer", async ({ page }) => {
+  const mock = await mockVoice(page, { tap: () => ({ body: { actions: [] } }) });
+  await page.goto("/");
+  await page.waitForFunction(() => "call" in window);
+  await page.getByRole("button", { name: "Store", exact: true }).click();
+  await page.getByRole("button", { name: "Tap to talk" }).click();
+  await expect(page.getByRole("button", { name: "End call" })).toBeVisible();
+  expect(mock.seen.find((s) => s.path === "/api/session")!.body.customer_id).toBe(0);
+});

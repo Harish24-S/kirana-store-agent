@@ -124,6 +124,49 @@ export interface Product {
   price: number;
   stock: number;
 }
+// GET /api/store: every number comes from common/report.py, as what she says does.
+export interface Item {
+  product_id: number;
+  name: string;
+  category: string;
+}
+export interface Sold extends Item {
+  qty: number;
+  amount: number;
+}
+/** out: none left. low: at or under the reorder level. fast: under 3 days left. */
+export type StockStatus = "out" | "low" | "fast" | "ok";
+export interface StockItem extends Item {
+  status: StockStatus;
+  stock: number;
+  reorder_level: number;
+  average_per_day: number;
+  /** null: none sold in the last 14 days. */
+  days_left: number | null;
+  supplier: string;
+}
+export interface Draft extends Omit<Reorder, "draft_id"> {
+  draft_id: number;
+  status: "draft" | "sent";
+  created_at: string;
+}
+export type Figure = "total" | "bills" | "average_bill" | "items_sold";
+export interface Store {
+  /** The shop's clock when this was read. */
+  at: string;
+  sales: Record<Figure, number> & { date: string; top_products: Sold[]; /** null: nothing to compare with. */ change_percent: Record<Figure, number | null> };
+  daily: { date: string; total: number }[];
+  categories: { category: string; amount: number }[];
+  top_week: Sold[];
+  outlook: { counts: Record<"out" | "low" | "fast", number>; items: StockItem[] };
+  inventory: { products: (StockItem & { unit: string; price: number })[]; out: number; low: number; ok: number; value: number };
+  reorders: { to_send: number; drafts: Draft[] };
+  missed: { days: number; requests: number; value: number; products: (Item & { times: number; value: number })[]; substitutes: (Item & { times: number })[] };
+  requests: { days: number; requests: number; items: { name: string; times: number }[] };
+  due: { weekday: string; customers: { customer_id: number; name: string; usual_items: Item[]; usual: { product_id: number; name: string; qty: number } }[] };
+  customers: { customer_id: number; name: string; visits: number; spend: number; last_visit: string; usual_items: Item[] }[];
+  bills: { bill_id: number; status: string; customer: string | null; total: number; created_at: string; lines: { product_id: number; name: string; qty: number; amount: number }[] }[];
+}
 export interface Bootstrap {
   customers: Customer[];
   products: Product[];
@@ -152,6 +195,7 @@ export type PageEvent =
   | { page: "failed"; problem: Problem }
   | { page: "pick_customer" }
   | { page: "put_back" }
+  | { page: "store"; data: Store }
   | { page: "shop_reset" }
   | { page: "lang"; lang: Lang }
   | { page: "calls"; show: boolean }
@@ -174,8 +218,12 @@ export interface State {
   swaps: Record<number, Swap>;
   calls: (ToolCall & { id: string })[];
   callCount: number;
-  cards: Record<string, StoreCard>;
   view: "counter" | "store";
+  /** The numbers on the store page, and the last question about them. id: of the action that brought it. */
+  store: Store | null;
+  asked: (StoreCard & { id?: string }) | null;
+  /** The store page shows what was said from this caption on. */
+  since: number;
   // This page
   ready: boolean;
   serverDown: boolean;

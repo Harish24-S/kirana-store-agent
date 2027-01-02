@@ -42,8 +42,10 @@ PREVIEW = 300
 # Tools sent to the LLM (free-tier token budgets are tight). The registry still holds every server tool.
 HIDDEN_TOOLS = {"customer_memory__find_customer", "customer_memory__create_customer", "customer_memory__get_customer", "inventory__check_stock",
                 "customer_memory__find_by_name", "customer_memory__assign_bill",
-                "supplier__get_supplier_for_products", "supplier__list_reorder_drafts",
+                "supplier__get_supplier_for_products", "supplier__list_reorder_drafts", "supplier__mark_draft_sent",
                 "inventory__get_top_seller", "inventory__list_products", "inventory__list_catalog", "inventory__note_request",
+                "inventory__note_missed_demand", "inventory__stock_outlook", "inventory__missed_demand", "inventory__top_requests",
+                "billing__sales_summary", "customer_memory__due_today",
                 "customer_memory__list_customers", "billing__cancel_draft_bill"}
 
 CONFIRM_RE = re.compile(r"\b(haan|haa|ha|han|ok|okay|theek hai|thik hai|confirm|kar do|kardo|yes|chalega|done)\b", re.I)

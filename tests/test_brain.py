@@ -264,7 +264,7 @@ async def silence(c, clock, seconds):
     """Nobody says anything for so long: Voqalize's idle turns, as the brain set the timer. Returns what she said."""
     level, spoken, end = 0, [], clock.now + seconds
     while True:
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.2)  # the timer is set in the background
         wait = [idle for idle, _ in c.tuned() if idle][-1]
         if clock.now + wait / 1000 > end or c.ended():
             clock.now = max(clock.now, end)
@@ -335,11 +335,11 @@ def test_noise_cuts_her_off(monkeypatch, cut):
             await c.d.barge_in("ek bread dena", wait_for_speech=False, speak_delay=0.1)
             c.engine.parser.parse = real
         total = "कुल अड़सठ रुपये" if cut == "playing" else "कुल अट्ठाईस रुपये"
-        await asyncio.sleep(0.05)
-        assert [i for i, _ in c.tuned() if i][-1] == 4000
+        assert await c.d._wait_for(lambda: [i for i, _ in c.tuned() if i][-1] == 4000)
         assert await silence(c, clock, 5) == [f"{total}, पक्का कर दूँ?"]
         assert await silence(c, clock, 30) == [] and not c.ended()
         assert (await c.say("haan"))[0] == f"{total}, पक्का कर दूँ?"  # she asked too long ago: once more
+        assert await c.d._wait_for(lambda: c.brains[-1].may_confirm_at)  # it was heard to the end
         await c.say("haan")
         assert c.counter.last_order["bill"]["total"] == (68 if cut == "playing" else 28)
 
@@ -501,7 +501,7 @@ def test_chunks():
 def test_action_and_event_names_are_the_contract():
     assert set(B.ACTIONS) == {"bill_updated", "item_focus", "item_swapped", "order_confirmed", "view_changed", "store_card",
                               "caption", "tool_called", "too_noisy", "name_step"}
-    taps = {"qty_set", "item_removed", "bill_cancelled", "name_set", "name_known", "name_skipped"}
+    taps = {"qty_set", "item_removed", "bill_cancelled", "name_set", "name_known", "name_skipped", "view_opened"}
     assert {e.__voqal_event__ for e in B.EVENTS} == taps
     assert {e.__voqal_event__ for e in B.CALL_EVENTS} == taps | {"typed"}
 

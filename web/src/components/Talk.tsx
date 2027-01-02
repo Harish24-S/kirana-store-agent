@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Mic } from "../state/types";
 import type { Shop } from "../state/useShop";
 import { AGENT, firstName, rupees, words } from "../words";
@@ -7,10 +7,14 @@ import { Dialog } from "./Dialog";
 import { Garland } from "./Garland";
 import "./Talk.css";
 
-/** The latest line of the customer and the latest reply, under the garland. Everything before is behind "See all". */
-export function Talk({ shop, mic }: { shop: Shop; mic: Mic }) {
+/** The latest line of the customer and the latest reply, under the garland. Everything before is behind "See all".
+ *  children: on the store page, the example questions. */
+export function Talk({ shop, mic, children }: { shop: Shop; mic: Mic; children?: ReactNode }) {
   const { state, retry } = shop;
-  const { captions, customer, waiting, problem, bill, done } = state;
+  const { customer, waiting, problem, bill } = state;
+  const store = state.view === "store";
+  const done = store ? null : state.done;
+  const captions = store ? state.captions.slice(state.since) : state.captions;
   const [all, setAll] = useState(false);
   const t = words(state.lang);
 
@@ -19,6 +23,7 @@ export function Talk({ shop, mic }: { shop: Shop; mic: Mic }) {
   const said = state.voice.hearing || captions[at]?.text;
   const answer = captions.slice(at + 1).findLast((c) => c.who === "agent")?.text;
   const reply = problem || state.serverDown || !answer ? "" : state.replyStale ? (bill ? t.changed(rupees(bill.total)) : t.cancelled) : answer;
+  const fresh = store && !said && !answer && !waiting && !problem && !state.serverDown;
   const script = state.lang === "hi" ? "hi-Latn" : "en";
 
   return (
@@ -32,6 +37,7 @@ export function Talk({ shop, mic }: { shop: Shop; mic: Mic }) {
             {captions.length > 2 && <button onClick={() => setAll(true)}>See all</button>}
           </div>
         )}
+        {fresh && <h2 className="reply" lang={script}>{t.askShop}</h2>}
         <div aria-live="polite">
           {reply && <motion.p key={reply} className={reply.length > 90 ? "reply long" : reply.length < 46 ? "reply short" : "reply"} lang={script} initial={{ opacity: 0, y: 8 }} animate={{ opacity: state.voice.cut ? 0.5 : 1, y: 0 }} transition={{ duration: state.voice.cut ? 0.08 : 0.22 }}>{reply}</motion.p>}
         </div>
@@ -46,6 +52,7 @@ export function Talk({ shop, mic }: { shop: Shop; mic: Mic }) {
           <p className="dots" role="status"><i /><i /><i />{waiting === "slow" && <span>Still checking, a little longer</span>}</p>
         ) : null}
       </div>
+      {children}
 
       {all && (
         <Dialog title="The whole conversation" drawer close={() => setAll(false)}>

@@ -13,10 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common.db import db_path, drop_all, get_conn, init_schema  # noqa: E402
 
 SUPPLIERS = [
-    # id, name, phone, categories
-    (1, "Gupta Distributors", "+91 98110 23456", "noodles,biscuit,snacks,tea,soap"),
-    (2, "Sharma Dairy", "+91 98730 45678", "milk,eggs,bread"),
-    (3, "Jain Traders", "+91 99580 67890", "rice,atta,dal,oil,sugar"),
+    # id, name, phone, categories, the name people use in Devanagari
+    (1, "Gupta Distributors", "+91 98110 23456", "noodles,biscuit,snacks,tea,soap", "गुप्ता"),
+    (2, "Sharma Dairy", "+91 98730 45678", "milk,eggs,bread", "शर्मा"),
+    (3, "Jain Traders", "+91 99580 67890", "rice,atta,dal,oil,sugar", "जैन"),
 ]
 
 MILK = "doodh,dudh,milk"
@@ -207,9 +207,10 @@ REQUESTED = {"colgate": 7, "shampoo": 4, "namak": 3, "pepsi": 2, "paneer": 1, "g
 def requested_items(now: datetime) -> list[tuple[str, int | None, datetime]]:
     """(name, customer_id, when): groceries we do not keep that customers asked for in the last 7 days. Demo data."""
     rng = random.Random(11)
+    week = now.replace(hour=0, minute=1, second=0) - timedelta(days=6)  # the first day of "the last 7 days", or early in the morning some would be older
     out = [(name, rng.choice([None, None, None, 2, 4, 6]), now - timedelta(days=rng.randint(0, 6), hours=rng.randint(0, 8), minutes=rng.randint(1, 59)))
            for name, count in REQUESTED.items() for _ in range(count)]
-    return sorted(out, key=lambda r: r[2])
+    return sorted(((name, c, max(when, week)) for name, c, when in out), key=lambda r: r[2])
 
 
 def seed(reset: bool = False) -> None:
@@ -221,7 +222,7 @@ def seed(reset: bool = False) -> None:
         conn.close()
         sys.exit(f"{db_path()} already has data. Use scripts/reset_demo.py to drop & reseed.")
 
-    conn.executemany("INSERT INTO suppliers VALUES (?,?,?,?)", SUPPLIERS)
+    conn.executemany("INSERT INTO suppliers VALUES (?,?,?,?,?)", SUPPLIERS)
     conn.executemany(
         "INSERT INTO products (name, brand, category, unit, price, stock, reorder_level, reorder_qty, supplier_id, aliases, aliases_hi, spoken_hi, call_name)"
         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",

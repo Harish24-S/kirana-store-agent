@@ -7,11 +7,11 @@ Inspect:       uv run mcp dev servers/supplier_server.py
 import os
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from common import report  # noqa: E402
 from common.db import get_conn, init_schema, run_effect  # noqa: E402
 
 mcp = FastMCP("supplier")
@@ -92,7 +92,7 @@ def draft_reorder_message(product_ids: list[int], bill_id: int | None = None) ->
                 "draft_id": cur.lastrowid,
                 "supplier": grp["supplier"],
                 "message": msg,
-                "wa_link": f"https://wa.me/?text={quote(msg, safe='')}",
+                "wa_link": report.wa_link(msg),
             })
         return {"drafts": drafts, "not_found": g["not_found"], "no_supplier": g["no_supplier"]}
 
@@ -101,17 +101,24 @@ def draft_reorder_message(product_ids: list[int], bill_id: int | None = None) ->
 
 @mcp.tool()
 def list_reorder_drafts(limit: int = 5) -> dict:
-    """Most recent saved reorder drafts, newest first.
-    Returns {"drafts": [{draft_id, supplier, phone, message, created_at}]}.
+    """Saved reorder drafts: those still to send first, then the newest. No phone numbers: the owner picks the supplier in WhatsApp.
+    Returns {"to_send": how many are not sent yet, also beyond the limit,
+    "drafts": [{draft_id, supplier, spoken_hi, status: draft or sent, message, wa_link, created_at}],
+    "suppliers": every supplier, also without a draft [{supplier, spoken_hi, to_send}]}.
     """
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT d.id AS draft_id, s.name AS supplier, s.phone, d.message, d.created_at"
-            " FROM reorder_drafts d LEFT JOIN suppliers s ON s.id = d.supplier_id"
-            " ORDER BY d.id DESC LIMIT ?",
-            (max(1, limit),),
-        ).fetchall()
-    return {"drafts": rows}
+        return report.reorder_drafts(conn, limit)
+
+
+@mcp.tool()
+def mark_draft_sent(draft_id: int) -> dict:
+    """The owner has sent this reorder draft in WhatsApp. This only notes it; nothing is sent from here. Safe to repeat.
+    Returns {ok: true, draft_id, status: "sent"} or {ok: false, error}.
+    """
+    with get_conn() as conn:
+        if not conn.execute("UPDATE reorder_drafts SET status = 'sent' WHERE id = ?", (draft_id,)).rowcount:
+            return {"ok": False, "error": f"draft_id {draft_id} not found"}
+    return {"ok": True, "draft_id": draft_id, "status": "sent"}
 
 
 if __name__ == "__main__":

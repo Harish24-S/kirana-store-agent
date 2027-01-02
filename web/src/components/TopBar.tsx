@@ -29,11 +29,10 @@ const Switch = ({ on, set, children }: { on: boolean; set: (on: boolean) => void
 );
 
 export function TopBar({ shop, voice }: { shop: Shop; voice: Voice }) {
-  const { state, dispatch, setLang } = shop;
+  const { state, dispatch, setLang, open: view } = shop;
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const gear = useRef<HTMLDivElement>(null);
-  const view = (v: "counter" | "store") => dispatch({ command: "view_changed", payload: { view: v } });
 
   useEffect(() => {
     if (!open) return;

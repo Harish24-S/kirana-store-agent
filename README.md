@@ -12,7 +12,7 @@
 | 4 | Make bills | `billing.create_draft_bill`, `billing.update_draft_bill`, `billing.confirm_bill` |
 | 5 | Update inventory | `inventory.deduct_stock` |
 | 6 | Remember customers & past purchases | `customer_memory.get_purchase_history`, `get_last_purchased`, `record_purchase` |
-| 7 | Flag low stock | `inventory.get_low_stock` (+ `low_stock_after` from `deduct_stock`) |
+| 7 | Flag low stock | `inventory.get_low_stock` (+ `low_stock_after` from `deduct_stock`), `inventory.stock_outlook` (days left) |
 | 8 | Draft supplier reorder messages | `supplier.draft_reorder_message` (WhatsApp `wa.me` link; never sent) |
 
 The LLM never computes prices, totals or stock: the servers do. In the web app the LLM only turns a sentence into items and quantities; code picks the tools and every reply is a template.
@@ -74,9 +74,17 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 - When there are more customers than fit in one row, "All customers" opens a list with a search field.
 - The key **M** (press Esc first if you are typing) shows the MCP tool calls behind each turn. The gear resets the demo data and asks for the demo key, which is kept in memory only.
 - Everything the server sends goes through one reducer (`web/src/state/reducer.ts`), and the same action delivered twice changes nothing.
-- Not built yet: the Store page.
 
 `npm --prefix web test` tests the reducer and the call. `npm --prefix web run shots` runs the page in Chromium against recorded server answers and saves every screen in three sizes to `web/e2e/shots/` (the first time, run `npx playwright install chromium` in `web/`).
+
+### Store page
+
+The owner's side: the same agent answers questions about the shop, by voice or typing, and the page shows the numbers behind the answer. It also works by clicking alone, and no customer has to be chosen.
+
+- Questions: "aaj kitna bika?", "kya khatam ho raha hai?", "Gupta ji ka order dikhao", "aaj kaun aane wala hai?", "kya nahi bech paye?", "log kya maang rahe hain?". The answer is one or two short sentences, and the part of the page it is about gets a marigold outline for two seconds.
+- The page: today's sales with a bar chart of the last 14 days, what to order today and how long it lasts, the reorder messages (open in WhatsApp, mark as sent), customers due today, and lost sales. Lost sales are products that were out of stock when somebody asked, and things the shop does not keep. Below that are four tabs: Products, Customers, Bills and Reorders.
+- An open bill is kept while the owner asks. An order said on this page brings the counter back.
+- Every number comes from `common/report.py`, both for what the agent says and for what the page shows. "How is this calculated?" gives the rule. Only confirmed bills count, and changes compare with yesterday up to the same time of day.
 
 ### Web server
 
@@ -88,9 +96,10 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 | `GET /api/bootstrap` | customers, products with price and stock, voice on or off |
 | `POST /api/session` `{customer_id, lang}` | a session id and the greeting (`customer_id` 0 = walk-in) |
 | `POST /api/turn` `{session_id, text}` | `{say: {voice, screen}, actions, ms}` |
-| `POST /api/tap` `{session_id, event, payload}` | `{actions}` for `qty_set`, `item_removed`, `bill_cancelled`, `name_set`, `name_known`, `name_skipped` |
+| `POST /api/tap` `{session_id, event, payload}` | `{actions}` for `qty_set`, `item_removed`, `bill_cancelled`, `name_set`, `name_known`, `name_skipped`, `view_opened` |
 | `POST /api/voice/start` `{session_id, lang}` | the connect parameters from Voqalize, or `busy`, `voice_off`, `failed` |
-| `GET /api/store/{topic}` | not built yet |
+| `GET /api/store` | every number of the Store page |
+| `POST /api/store/sent` `{draft_id, session_id?}` | marks a reorder message as sent, through the MCP tool |
 | `POST /api/reset` | fresh demo data; needs `X-Demo-Key` = `DEMO_KEY` |
 
 `make dev` starts it with reload, `make run` serves on `PORT` (default 8000), `make test` runs the tests, `make reset` reseeds while the server is stopped. For a public link see [docs/DEPLOY.md](docs/DEPLOY.md): there `NEW_CUSTOMERS=private` keeps a new name in the browser that added it.
@@ -132,6 +141,10 @@ The database starts with 20 such requests from the last 7 days (Colgate most, th
 - `list_products`: names and spoken Hindi names, for speaking and display.
 - `list_catalog`: every product with price and stock, for the web page and for "what do you have?".
 - `note_request`: save a grocery a customer asked for that the shop does not keep.
+- `note_missed_demand`: save a request for a product that is out of stock, once per product and order, and later the substitute the customer took.
+- `stock_outlook`: what to order: out of stock, low, or under 3 days left.
+- `missed_demand`: out-of-stock requests of the last days, their value, and the substitutes taken.
+- `top_requests`: what customers asked for that the shop does not keep, and how often.
 
 **billing**
 - `create_draft_bill`: draft bill from `[{product_id, qty}]`; prices come from the DB, and quantities are capped at current stock (`adjusted`).
@@ -139,6 +152,7 @@ The database starts with 20 such requests from the last 7 days (Colgate most, th
 - `confirm_bill`: finalise a draft; returns items for stock and history updates. Safe to repeat.
 - `cancel_draft_bill`: cancel an open draft. Safe to repeat.
 - `get_bill`: fetch any bill with lines, total and printable text.
+- `sales_summary`: one day's total, bills, average bill, items sold and top 3, and the change against the day before up to the same time.
 
 **customer_memory**
 - `find_customer`: by phone (last digits ok) or fuzzy name.
@@ -147,6 +161,7 @@ The database starts with 20 such requests from the last 7 days (Colgate most, th
 - `list_customers`: everyone's last visit and usual items, without phone numbers, for the web page. The newest names come first.
 - `create_customer`: save a new customer's name, once per bill (dedupes on phone).
 - `assign_bill`: move one bill and its purchases from the walk-in record to a named customer, in one transaction. Safe to repeat; refuses a bill of another customer.
+- `due_today`: regulars whose usual weekday is today, with what they buy.
 - `get_purchase_history`: recent visits, usual items, weekly pattern.
 - `get_last_purchased`: resolve "woh wala X jo pichli baar liya tha".
 - `record_purchase`: save a confirmed bill to history.
@@ -154,7 +169,8 @@ The database starts with 20 such requests from the last 7 days (Colgate most, th
 **supplier**
 - `get_supplier_for_products`: group products by supplier.
 - `draft_reorder_message`: one Hinglish WhatsApp draft per supplier + `wa.me` link without a number (never sends).
-- `list_reorder_drafts`: recent saved drafts.
+- `list_reorder_drafts`: saved messages, those still to send first.
+- `mark_draft_sent`: the owner has sent a message. Safe to repeat.
 
 ## Setup
 
@@ -186,6 +202,7 @@ Open http://localhost:8000, choose **Rohan Sharma**, then type:
 2. `haan`, or the Confirm button
    → confirmed, stock deducted, purchase saved, 2 reorder messages ready.
 3. Open **Sharma Dairy** or **Gupta Distributors** under the bill → the drafted WhatsApp message.
+4. `aaj kitna bika?` → the Store page opens: sales are up by ₹85, Maggi has 3 left, Amul is under lost sales, and two messages are ready.
 
 Then switch to **Priya Iyer**: `ek kilo cheeni aur do ande`, then `haan`.
 Then **Abdul Khan**: `2 Maggi aur ek Parle-G dena`, then `biscuit hata do`.

@@ -1,0 +1,7 @@
+/* A reorder message, as it will look in WhatsApp */
+.message { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px 12px; border-radius: 20px 20px 20px 5px; background: #dcf6df; }
+.message strong { font-size: 19px; font-weight: 680; }
+.message p { margin: 3px 0 9px; font-size: 17px; line-height: 1.28; white-space: pre-line; }
+.message a { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 14px; background: var(--leaf); color: var(--paper); font-size: 18px; text-decoration: none; }
+.message a b { font-weight: 620; }
+.message a:hover { background: color-mix(in srgb, var(--leaf) 86%, black); }

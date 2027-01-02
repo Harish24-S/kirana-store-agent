@@ -11,6 +11,8 @@ export interface Mock {
   down: boolean;
   customers: unknown[];
   session: unknown;
+  /** What /api/store answers. A message that is marked as sent is sent in it from then on. */
+  store: typeof recorded.store.after;
   /** Voqalize is connected. What a call needs in the page: voice.ts. */
   voice: boolean;
   /** Answers /api/voice/start. */
@@ -26,6 +28,7 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
     down: false,
     customers: recorded.bootstrap.customers,
     session: recorded.session,
+    store: structuredClone(recorded.store.after),
     voice: false,
     start: { body: {} },
     seen: [],
@@ -43,7 +46,14 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
     if (mock.down) return answer(route, "down");
     if (path === "/healthz") return answer(route, { body: { ok: true, voice: "off" } });
     if (path === "/api/bootstrap") return answer(route, { body: { ...recorded.bootstrap, customers: mock.customers, voice: mock.voice } });
-    if (path === "/api/session") return answer(route, { body: mock.session });
+    if (path === "/api/session") return answer(route, { body: body.customer_id || mock.session !== recorded.session ? mock.session : recorded.store.session });
+    if (path === "/api/store") return answer(route, { body: mock.store });
+    if (path === "/api/store/sent") {
+      const draft = mock.store.reorders.drafts.find((d) => d.draft_id === body.draft_id)!;
+      draft.status = "sent";
+      mock.store.reorders.to_send--;
+      return answer(route, { body: { ...recorded.store.sent, draft_id: draft.draft_id } });
+    }
     if (path === "/api/voice/start") return answer(route, mock.start);
     if (path === "/api/turn") return answer(route, mock.turns.shift() ?? { body: recorded.order });
     if (path === "/api/tap") return answer(route, mock.tap(body));
@@ -64,6 +74,14 @@ export function cards(count: number) {
     { id: 20 + i, name, type: "regular", last_visit: "2027-01-02", usual_items: ["Parle-G Biscuits", "Modern White Bread", "Maggi Noodles"].slice(0, 1 + (i % 3)) }));
   return [...added, ...people.reverse(), walkIn];
 }
+/** The store page, opened before anybody chose a customer. */
+export async function openStore(page: Page, change: Partial<Mock> = {}) {
+  const mock = await mockApi(page, { tap: () => ({ body: { actions: [] } }), ...change });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Store", exact: true }).click();
+  await page.getByText("Today's sales").waitFor();
+  return mock;
+}
 const { newcomer } = recorded;
 /** A new customer's order is confirmed, and she has asked for the name. */
 export async function confirmedNew(page: Page, change: Partial<Mock> = {}) {
@@ -82,7 +100,7 @@ export async function start(page: Page, customer = "Rohan Sharma") {
   await page.getByRole("button", { name: customer }).click();
   await page.getByText("Namaste Rohan ji").waitFor();
 }
-export async function say(page: Page, text: string) {
-  await page.getByLabel("Type the order").fill(text);
+export async function say(page: Page, text: string, field = "Type the order") {
+  await page.getByLabel(field).fill(text);
   await page.keyboard.press("Enter");
 }

@@ -65,7 +65,7 @@ export function useVoice(shop: Shop) {
   }, [available, call, prefs.holdToTalk, shop.choose]);
 
   // Nobody at the counter, or another session: the call is over
-  const here = state.customer !== null;
+  const here = state.customer !== null || state.session !== null;
   useEffect(() => {
     if (!here && call.on) call.end();
   }, [here, call]);
@@ -144,7 +144,7 @@ export function useVoice(shop: Shop) {
     /** The microphone button: starts a call if there is none, then it only mutes. */
     onMic: () => {
       if (call.on) call.toggleMute();
-      else if (now.current.session) void call.start(now.current.session, prefs.holdToTalk);
+      else if (now.current.session || now.current.view === "store") void call.start(shop.forOwner(), prefs.holdToTalk);
     },
     press: (down: boolean) => call.press(down),
     setHold: (to: boolean) => call.setHold(to),
