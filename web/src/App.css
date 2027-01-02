@@ -9,6 +9,7 @@
 .counter { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 24px; padding: 0 var(--gutter) 20px; }
 .counter-left { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 374px; gap: 16px; }
 .is-done .counter-left { grid-template-rows: minmax(0, 1fr) 396px; }
+.is-naming .counter-left { grid-template-rows: minmax(0, 1fr) 476px; }
 .stage { min-height: 0; display: flex; flex-direction: column; border-radius: 30px; overflow: hidden; background: var(--brinjal); }
 .stage .talk { flex: 1; min-height: 0; }
 
@@ -16,6 +17,7 @@
   .counter { gap: 20px; padding-bottom: 16px; }
   .counter-left { grid-template-rows: minmax(0, 1fr) 232px; gap: 12px; }
   .is-done .counter-left { grid-template-rows: minmax(0, 1fr) 316px; }
+  .is-naming .counter-left { grid-template-rows: minmax(0, 1fr) 336px; }
 }
 @media (max-width: 1100px) and (min-width: 901px) { .counter { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 

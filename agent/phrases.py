@@ -114,14 +114,31 @@ class Rs:
 
 @dataclass(frozen=True)
 class Name:
-    """A customer's first name: {"name", "spoken_hi"}."""
+    """A customer's first name: {"name", "spoken_hi"}. "S. Kumar" has none, so that is said whole."""
     customer: dict
 
     def voice(self, script: str) -> str:
         return (self.customer.get("spoken_hi") if script == "deva" else None) or self.screen()
 
     def screen(self) -> str:
-        return self.customer["name"].split()[0]
+        return first_name(self.customer["name"])
+
+
+def first_name(name: str) -> str:
+    first = name.split()[0]
+    return name if "." in first or len(first) < 2 else first
+
+
+@dataclass(frozen=True)
+class FullName:
+    """The name a customer has just told her: {"name", "spoken"} from agent/names.py."""
+    told: dict
+
+    def voice(self, script: str) -> str:
+        return (self.told.get("spoken") if script == "deva" else None) or self.told["name"]
+
+    def screen(self) -> str:
+        return self.told["name"]
 
 
 @dataclass(frozen=True)
@@ -270,6 +287,23 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "anything_else": ("और कुछ चाहिए?", "Aur kuch chahiye?", "Anything else?"),
     "confirmed": ("शुक्रिया, ऑर्डर पक्का हो गया। कुल {total} हुए।", "Shukriya, order pakka ho gaya. Kul {total} hue.",
                   "Thank you, your order is confirmed. The total is {total}."),
+    # A new customer's name: asked once after the order, never before it
+    "name_ask": ("शुक्रिया, ऑर्डर पक्का हो गया। नाम बता दीजिए, अगली बार याद रखूँगी।", "Shukriya, order pakka ho gaya. Naam bata dijiye, agli baar yaad rakhoongi.",
+                 "Thank you, your order is confirmed. Tell me your name and I'll remember you next time."),
+    "confirmed_name": ("शुक्रिया, ऑर्डर पक्का हो गया। {name} जी, सही है?", "Shukriya, order pakka ho gaya. {name} ji, sahi hai?",
+                       "Thank you, your order is confirmed. {name}, is that right?"),
+    "confirmed_known": ("शुक्रिया, ऑर्डर पक्का हो गया। एक {name} पहले आ चुके हैं, आप वही हैं?", "Shukriya, order pakka ho gaya. Ek {name} pehle aa chuke hain. Aap wahi hain?",
+                        "Thank you, your order is confirmed. We know one {name} already, is that you?"),
+    "name_check": ("{name} जी, सही है?", "{name} ji, sahi hai?", "{name}, is that right?"),
+    "name_known": ("एक {name} पहले आ चुके हैं। आप वही हैं?", "Ek {name} pehle aa chuke hain. Aap wahi hain?", "We know one {name} already. Is that you?"),
+    "name_please": ("जी, नाम बताइए।", "Ji, naam bataiye.", "Yes, tell me your name."),
+    "name_again": ("अच्छा, एक बार फिर नाम बताइए।", "Achha, ek baar phir naam bataiye.", "Okay, please tell me your name once more."),
+    "name_full": ("अच्छा जी, पूरा नाम बताइए।", "Achha ji, poora naam bataiye.", "Okay, please tell me your full name."),
+    "name_type": ("कोई बात नहीं, नाम स्क्रीन पर लिख दीजिए।", "Koi baat nahi, naam screen par likh dijiye.", "No problem, please type your name on the screen."),
+    "name_look": ("नाम स्क्रीन पर देखिए, सही हो तो सेव दबाइए।", "Naam screen par dekhiye, sahi ho to Save dabaiye.", "Look at the name on the screen, and press Save if it is right."),
+    "name_bad": ("नाम में सिर्फ़ अक्षर हों, दो से चौबीस।", "Naam mein sirf akshar hon, do se chaubees.", "A name has only letters, two to twenty-four of them."),
+    "name_kept": ("जी {name} जी, क्या दे दूँ?", "Ji {name} ji, kya de doon?", "Hello {name}, what can I get you?"),
+    "name_saved": ("धन्यवाद {name} जी, अगली बार याद रखूँगी।", "Dhanyavaad {name} ji, agli baar yaad rakhoongi.", "Thank you {name}, I'll remember you next time."),
     "already_confirmed": ("पिछला ऑर्डर पक्का हो चुका है। और कुछ चाहिए?", "Pichla order pakka ho chuka hai. Aur kuch chahiye?",
                           "Your last order is already confirmed. Anything else?"),
     "confirm_failed": ("माफ़ कीजिए, ऑर्डर पूरा नहीं हुआ। एक बार फिर हाँ बोलिए।", "Maaf kijiye, order poora nahi hua. Ek baar phir haan boliye.",
@@ -282,6 +316,12 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "welcome_back": ("नमस्ते {name} जी, आज क्या दे दूँ?", "Namaste {name} ji, aaj kya de doon?", "Hello {name}, what can I get you today?"),
     "welcome_usual": ("नमस्ते {name} जी! हमेशा {w} {a} दूँ, या कुछ और?", "Namaste {name} ji! Hamesha {w} {a} doon, ya kuch aur?",
                       "Hello {name}! Your usual {a}, or something else?"),
+    # After one visit: the last order again. Spoken it is two sentences.
+    "welcome_last": ("नमस्ते {name} जी! पिछली बार {last} लिया था, वही दूँ?", "Namaste {name} ji! Pichli baar {last} liya tha. Wahi doon?",
+                     "Hello {name}! Last time you took {last}, the same again?"),
+    "welcome_last_many": ("नमस्ते {name} जी! पिछली बार {last} वगैरह लिया था, वही दूँ?", "Namaste {name} ji! Pichli baar {last} wagairah liya tha. Wahi doon?",
+                          "Hello {name}! Last time you took {last} and more, the same again?"),
+    "welcome_open": ("नमस्ते {name} जी! कुल {total}, पक्का कर दूँ?", "Namaste {name} ji! Kul {total}, pakka kar doon?", "Hello {name}! That's {total}, shall I confirm?"),
     "welcome_new": ("नमस्ते जी, आज क्या दे दूँ?", "Namaste ji, aaj kya de doon?", "Hello, what can I get you today?"),
     "go_on": ("जी, बोलिए।", "Ji, boliye.", "Yes, go on."),
     "idle": ("मैं सुन रही हूँ, जो चाहिए बता दीजिए।", "Main sun rahi hoon, jo chahiye bata dijiye.", "I'm listening, just tell me what you need."),
@@ -299,7 +339,7 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "error": ("माफ़ कीजिए, अभी दिक्कत आ रही है। एक बार फिर बोलिए।", "Maaf kijiye, abhi dikkat aa rahi hai. Ek baar phir boliye.",
               "Sorry, something went wrong. Please say that again."),
 }
-ASKS_TO_CONFIRM = {"total_ask", "other_open"}
+ASKS_TO_CONFIRM = {"total_ask", "other_open", "welcome_open"}
 TAKES_YES = ASKS_TO_CONFIRM | {"confirm_failed"}  # after these a spoken "haan" confirms the bill
 LATE = {"hi": "बस एक मिनट, देख रही हूँ।", "en": "Just a moment, I'm checking."}  # the brain says this when a turn is slow
 MAX_SPOKEN_NOTES = 3  # the spoken reply stays short; the caption always has everything

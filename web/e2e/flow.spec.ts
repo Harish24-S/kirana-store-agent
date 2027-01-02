@@ -1,6 +1,6 @@
 // How the page behaves when it is used, with the same recorded answers as the screenshots.
 import { expect, test } from "@playwright/test";
-import { DEMO, mockApi, recorded, say, start } from "./mock";
+import { cards, confirmedNew, DEMO, mockApi, recorded, say, start } from "./mock";
 
 test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -18,6 +18,58 @@ test("the demo: order, confirm, next customer", async ({ page }) => {
   await page.getByRole("button", { name: "Next customer" }).click();
   await expect(page.getByText("Who's at the counter?")).toBeVisible();
   expect(away).toEqual([]); // nothing loads from the internet
+});
+
+test("a new customer's name: the field fills from what she heard, and Save saves it", async ({ page }) => {
+  const mock = await confirmedNew(page, { tap: () => ({ body: recorded.newcomer.saved }) });
+  await say(page, "Suresh");
+  await expect(page.getByLabel("Suresh ji, sahi hai?")).toHaveValue("Suresh");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved to Suresh's history")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Suresh" })).toBeVisible(); // on the bill
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+  const bill = recorded.newcomer.confirm.actions.find((a) => a.command === "name_step")!.payload.bill_id;
+  expect(mock.seen.filter((s) => s.path === "/api/tap").map((s) => s.body)).toMatchObject([{ event: "name_set", payload: { bill_id: bill, name: "Suresh" } }]);
+});
+
+test("No thanks closes the name field, and the next customer starts without it", async ({ page }) => {
+  const closed = { command: "name_step", payload: { state: "closed", bill_id: 0, name: "", customer: null } };
+  const mock = await confirmedNew(page, { tap: () => ({ body: { actions: [closed] } }) });
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.getByRole("button", { name: "No thanks" }).click();
+  await expect(page.getByRole("button", { name: "No thanks" })).toHaveCount(0);
+  expect(mock.seen.at(-1)!.body.event).toBe("name_skipped");
+  await expect(page.getByText("Saved as a new customer's order")).toBeVisible();
+});
+
+test("a name we know: yes and no are buttons", async ({ page }) => {
+  const mock = await confirmedNew(page, {
+    turns: [recorded.newcomer.order, recorded.newcomer.confirm, recorded.newcomer.known].map((body) => ({ body })), tap: () => ({ body: recorded.newcomer.saved }) });
+  await say(page, "Suresh");
+  await page.getByRole("button", { name: "Yes, that's me" }).click();
+  await expect(page.getByText("Saved to Suresh's history")).toBeVisible();
+  expect(mock.seen.filter((s) => s.path === "/api/tap").at(-1)!.body).toMatchObject({ event: "name_known", payload: { yes: true } });
+});
+
+test("more customers than fit: five, a new one, and a search for the others", async ({ page }) => {
+  const mock = await mockApi(page, { customers: cards(15) });
+  await page.goto("/");
+  await expect(page.locator(".who > ul > li")).toHaveCount(7);
+  await expect(page.locator(".who > ul strong").first()).toContainText("Suresh"); // the newest first
+  await page.getByRole("button", { name: "All customers" }).click();
+  await expect(page.getByLabel("Search by name")).toBeFocused();
+  await expect(page.locator(".everyone li")).toHaveCount(14);
+  await page.keyboard.type("zzz");
+  await expect(page.getByText("Nobody by that name yet.")).toBeVisible();
+  await page.getByLabel("Search by name").fill("roh");
+  await expect(page.locator(".everyone li")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Namaste Rohan ji")).toBeVisible();
+  const [bootstrap, session] = ["/api/bootstrap", "/api/session"].map((path) => mock.seen.find((s) => s.path === path)!.device);
+  expect(bootstrap).toMatch(/^[\w-]{16,64}$/);
+  expect(session).toBe(bootstrap);
+  await page.reload();
+  await expect.poll(() => mock.seen.filter((s) => s.path === "/api/bootstrap").at(-1)!.device).toBe(bootstrap); // kept in this browser
 });
 
 test("the customer's line is there at once, and Send waits", async ({ page }) => {

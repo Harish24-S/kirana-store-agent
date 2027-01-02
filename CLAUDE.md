@@ -8,13 +8,14 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 
 - `servers/`: 4 MCP servers over stdio (inventory, billing, customer_memory, supplier). All prices, totals and stock come from here.
 - `common/`: `db.py` (SQLite connection, schema, `run_effect` = once per bill), `text.py` (Roman + Devanagari normalising, typo matching)
-- `agent/`, new turn engine: `engine.py` (`StoreEngine`, `CounterSession`, `handle()` yields Say/Show), `parser.py` (words -> JSON: rules, one LLM call, rules again), `phrases.py` (every reply, spoken and on screen), `listening.py` (is a sentence in a call meant for her), `shop_words.py` (general words per category, groceries we do not keep, needs; words only), `llm_budget.py` (requests per model per 24 h)
+- `agent/`, new turn engine: `engine.py` (`StoreEngine`, `CounterSession`, `handle()` yields Say/Show), `parser.py` (words -> JSON: rules, one LLM call, rules again), `phrases.py` (every reply, spoken and on screen), `listening.py` (is a sentence in a call meant for her), `names.py` (a customer's own name in a sentence; rules only), `shop_words.py` (general words per category, groceries we do not keep, needs; words only), `llm_budget.py` (requests per model per 24 h)
 - `voice/`: `brain.py` (the Voqalize brain: engine events -> speech and screen actions, one `KiranaBrain` per call), `run_local.py` (connects it from this computer)
 - `agent/`, only for the Streamlit app: `host.py` (LLM tool loop), `prompts.py`. Both use `mcp_client.py` (starts the servers, passes DB_PATH and TZ)
 - `server/main.py`: FastAPI, one process for the page (`web/dist`), the API and the voice brain.
 - `web/`: the page (Vite, React, TypeScript, plain CSS, one CSS file per component). `src/state/`: `reducer.ts` (every screen action), `useShop.ts` (requests, one queue), `types.ts` (the API); `words.ts` (all page text), `goods.ts` (how each product looks on the shelf), `theme.css` (colours, sizes). `src/voice/`: `call.ts` (what a call is doing; no browser in it), `client.ts` (the only file that knows the two voice packages; its own chunk), `useVoice.ts` (the hook), `settings.ts`, `sounds.ts`, `level.ts`. `e2e/`: `recorded.json` (real server answers), `shots.spec.ts` (every screen in 3 sizes), `flow.spec.ts` (typing), `voice.spec.ts` (a call; `voice.ts` replaces the client chunk with a stub)
 - `legacy/`: the Streamlit UI (`app.py`, `dashboard.py`, `ui_common.py`). Its packages are in the `legacy` dependency group, and the server must not import them
-- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers; `test_smart.py`: regulars, second substitutes, small talk; `test_mishear.py`: names with one wrong sound (`-s` prints the counts); `test_this.py`: "yeh", "isko" after a tap; `test_what_we_have.py`: brands we do not have, "what do you have", needs, things we do not sell; `test_background.py`: chatter in the shop, and when a spoken "haan" confirms
+- `scripts/`: seed, reset, CLI demo, smoke test, `budget.py`, `parser_eval.py`. `tests/`: pytest; `test_bug_*.py`: a to f are the six bugs fixed before the voice work, g (chatter), h (eggs), i (spelling by sound) and j (a doubled "do") came from live calls; `test_ask.py`: questions about a product and offers; `test_smart.py`: regulars, second substitutes, small talk; `test_mishear.py`: names with one wrong sound (`-s` prints the counts); `test_this.py`: "yeh", "isko" after a tap; `test_what_we_have.py`: brands we do not have, "what do you have", needs, things we do not sell; `test_background.py`: chatter in the shop, and when a spoken "haan" confirms; `test_new_customer.py`: names, saving, the second visit, private and shared
+- `docs/DEPLOY.md`: settings for a public link
 - `docs/archive/CLAUDE_streamlit.md`: details of the Streamlit app and LLM rotation (written when it was in the root folder)
 
 ## Commands
@@ -76,6 +77,18 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - A cancelled draft stays in `bills` with no items, so its id is never reused.
 - The engine does not write `missed_demand` rows yet (only Streamlit does).
 
+## New customers' names
+
+- `_read_name` in the engine reads every sentence before the offer and the parser. `names.told` finds "mera naam X hai", "main X" anywhere in a sentence; the rest of it ("do maggi de do") goes on as an order. `names.alone` takes a bare "Suresh" only while she is asking. `_thing()` says if a word is something to buy: "main maggi loonga" has no name, "mera naam Chini Lal hai" has. New words that are never a name go in `NOT_NAMES`; common names with their Hindi spelling in `COMMON`.
+- `CounterSession.naming` is her open question about the name, `name` a name that is not saved yet, `unsaved` the walk-in's bills that go to the customer on Save, `asked_name` the bill after which she asked (once per session).
+- A silence never repeats "Naam bata dijiye". After "Aur kuch chahiye?" the question is `quiet`: "haan" is the answer to that, but a name is still a name.
+- A name she heard is checked; a name typed in the field and saved is not. In both cases a known name is asked about first. `not_them` keeps the ones they said no to.
+- In the session of a named customer, another name gets "Ji X ji" and changes nothing.
+- The "last order again" greeting is only for customers added at the counter (`added_here`) with one visit. Abdul also has one visit, and keeps his old greeting.
+- `added_at` and `added_by` are NULL for the seeded customers. `added_by` is a hash of the browser's token (header `X-Device`, `web/src/device.ts`); it is always stored, and used only with NEW_CUSTOMERS=private. An unknown value means private.
+- After a reset, a session of a customer who was added at the counter becomes a walk-in, because the id may be given again.
+- Page: `state.naming` is shown by `NameField` only under the bill it belongs to. The first screen has 7 cards in a row; with more, 5 people, "New customer" and "All customers". On a phone the reorder links wait until the name is answered.
+
 ## Server decisions
 
 - Typing = voice: `/api/turn` returns the customer caption, the engine's Shows and the agent caption, in the order a call sends them (a test compares both). `/api/session` also returns the greeting.
@@ -87,7 +100,7 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `/api/voice/start`: voice not connected = `voice_off`. Voqalize documents no error code for the one-call limit, so `refusal()` guesses `busy` from 429, the words, or any 402/403/409 while a call is open here. Not seen live yet.
 - loguru runs with `diagnose=False`, or tracebacks would print the key.
 - Run one process only. `BEHIND_PROXY` = number of proxies; the address is taken from the end of X-Forwarded-For.
-- Errors: `{error, message}`, all in `MESSAGES`. Env: HOST, PORT, DEMO_KEY, RESET_ON_START, BEHIND_PROXY.
+- Errors: `{error, message}`, all in `MESSAGES`. Env: HOST, PORT, DEMO_KEY, RESET_ON_START, BEHIND_PROXY, NEW_CUSTOMERS.
 
 ## Page design (chosen by the owner: keep it)
 
@@ -169,4 +182,5 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - 2027-01-02: misheard names are asked about, "yeh/isko/iska" after a touch, and chatter in a call is ignored. 144 names with one wrong sound: before 119 right, 0 asked, 25 refused, 0 wrong; now 119 right, 19 asked, 6 refused, 0 wrong. Rules only, no model requests and no live call. Tests: 914 Python, 26 reducer, 57 in the browser. Not tried live: real shop noise, and whether the 8 seconds feel right.
 - 2027-01-02: answers for customers who do not know the shop: other brands, "kya kya milta hai", needs, things we do not sell (saved for the owner). Rules only, no model requests and no live call. Tests: 1023 Python, 26 reducer, 57 in the browser. Not tried live yet: how the recogniser writes brands we do not have. Nothing shows the saved requests yet.
 - 2027-01-02: voice in the page. Four test calls against the real Voqalize with a recorded Hindi voice (PARSER_MODE=rules, temp DB, no model requests): demo order ₹85, a change while she talked, chatter ignored, confirm, typing, shelf tap, language switch, too_noisy and hold to talk all worked. She stopped 0.36 and 0.75 s after the customer began to talk over her, and the first words were kept. "भैया" heard as "या" or "भैरया" is no longer an item. Tests: 1032 Python, 53 unit, 96 in the browser. Not tried: a person at the laptop's own microphone and speaker (echo, noise), a real phone.
+- 2027-01-02: new customers are remembered by name: asked once after the order, a known name is asked about, the order moves to the customer, and the next visit offers it again. Private mode for a public link. Rules only, no model requests and no live call. Tests: 1106 Python, 56 unit, 127 in the browser. On a busy computer the browser tests time out with 6 workers; `npx playwright test --workers=3` is steadier. Not tried live: how the recogniser writes names.
 - Next: the owner's voice test and noise test (scores go in README), fix the slowest thing in those calls, then the Store page with real answers for the store topics (now "coming soon").

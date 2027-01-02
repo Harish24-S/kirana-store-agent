@@ -70,6 +70,8 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 - Pick a customer and talk, or type: the bill builds itself. Swaps, "last time" and "usual" are marked on the bill lines. Change amounts with − and +, or remove a line.
 - After confirming, the page lists the stock left, and a link for each drafted supplier message.
+- A new customer orders at once. After the order the agent asks for a name, once: say it or type it, or choose "No thanks". A name is never read as a product, also before the order. Next time the customer has a card on the first screen, and is offered the last order again. If the name is known already, the agent asks "Aap wahi hain?".
+- When there are more customers than fit in one row, "All customers" opens a list with a search field.
 - The key **M** (press Esc first if you are typing) shows the MCP tool calls behind each turn. The gear resets the demo data and asks for the demo key, which is kept in memory only.
 - Everything the server sends goes through one reducer (`web/src/state/reducer.ts`), and the same action delivered twice changes nothing.
 - Not built yet: the Store page.
@@ -86,12 +88,12 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 | `GET /api/bootstrap` | customers, products with price and stock, voice on or off |
 | `POST /api/session` `{customer_id, lang}` | a session id and the greeting (`customer_id` 0 = walk-in) |
 | `POST /api/turn` `{session_id, text}` | `{say: {voice, screen}, actions, ms}` |
-| `POST /api/tap` `{session_id, event, payload}` | `{actions}` for `qty_set`, `item_removed`, `bill_cancelled` |
+| `POST /api/tap` `{session_id, event, payload}` | `{actions}` for `qty_set`, `item_removed`, `bill_cancelled`, `name_set`, `name_known`, `name_skipped` |
 | `POST /api/voice/start` `{session_id, lang}` | the connect parameters from Voqalize, or `busy`, `voice_off`, `failed` |
 | `GET /api/store/{topic}` | not built yet |
 | `POST /api/reset` | fresh demo data; needs `X-Demo-Key` = `DEMO_KEY` |
 
-`make dev` starts it with reload, `make run` serves on `PORT` (default 8000), `make test` runs the tests, `make reset` reseeds while the server is stopped. On a public host set `HOST=0.0.0.0` and `BEHIND_PROXY=1`, and run one process only.
+`make dev` starts it with reload, `make run` serves on `PORT` (default 8000), `make test` runs the tests, `make reset` reseeds while the server is stopped. For a public link see [docs/DEPLOY.md](docs/DEPLOY.md): there `NEW_CUSTOMERS=private` keeps a new name in the browser that added it.
 
 ### Voice
 
@@ -141,8 +143,10 @@ The database starts with 20 such requests from the last 7 days (Colgate most, th
 **customer_memory**
 - `find_customer`: by phone (last digits ok) or fuzzy name.
 - `get_customer`: one customer by id, with the name the Hindi voice says.
-- `list_customers`: everyone's last visit and usual items, without phone numbers, for the web page.
-- `create_customer`: add a walk-in (dedupes on phone).
+- `find_by_name`: known customers who may be the person who says this name, also if it is spelled another way.
+- `list_customers`: everyone's last visit and usual items, without phone numbers, for the web page. The newest names come first.
+- `create_customer`: save a new customer's name, once per bill (dedupes on phone).
+- `assign_bill`: move one bill and its purchases from the walk-in record to a named customer, in one transaction. Safe to repeat; refuses a bill of another customer.
 - `get_purchase_history`: recent visits, usual items, weekly pattern.
 - `get_last_purchased`: resolve "woh wala X jo pichli baar liya tha".
 - `record_purchase`: save a confirmed bill to history.
@@ -195,7 +199,7 @@ To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the serve
 - Supplier messages are **drafted, never sent**: the owner taps the `wa.me` link, picks the supplier and sends.
 - Prices are tax-inclusive MRP; no GST breakup.
 - All products, customers, suppliers, purchase history and requests for things the shop does not keep are seeded demo data (`scripts/seed.py`).
-- Walk-ins share one "Walk-in" customer record and get no personalised memory.
+- Customers who give no name share one "Walk-in" record and get no personalised memory. A name is all that is asked, never a phone number, so two people with the same name are told apart by the full name.
 
 ## Tools & resources declaration
 

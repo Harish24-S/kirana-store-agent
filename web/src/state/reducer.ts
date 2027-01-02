@@ -9,6 +9,7 @@ export const initial: State = {
   customers: [],
   bill: null,
   done: null,
+  naming: null,
   captions: [],
   replyStale: false,
   focus: [],
@@ -34,6 +35,7 @@ export const initial: State = {
 const cleared = {
   bill: null,
   done: null,
+  naming: null,
   captions: [],
   replyStale: false,
   focus: [],
@@ -63,7 +65,7 @@ function withFocus(s: State, product_id: number, state: State["focus"][number]["
 function billUpdated(s: State, bill: Bill | null): State {
   // "No open bill" does not take the confirmed bill off the counter, and its old draft does not come back
   if (same(s.bill, bill) || (bill && s.done?.bill.bill_id === bill.bill_id)) return s;
-  return { ...s, bill, done: bill ? null : s.done, swaps: bill ? s.swaps : {}, replyStale: true };
+  return { ...s, bill, done: bill ? null : s.done, naming: bill ? null : s.naming, swaps: bill ? s.swaps : {}, replyStale: true };
 }
 
 function applyAction(s: State, a: ScreenAction): State {
@@ -91,6 +93,17 @@ function applyAction(s: State, a: ScreenAction): State {
       if (same(s.done, a.payload)) return s;
       const products = withStock(s.products, [...a.payload.low, ...a.payload.stock]);
       return { ...s, done: a.payload, bill: null, products, voice: s.voice.noisy ? { ...s.voice, noisy: false } : s.voice };
+    }
+
+    case "name_step": {
+      const { state, customer } = a.payload;
+      if (state === "saved" && customer) {
+        if (s.customer?.id === customer.id) return s.naming ? { ...s, naming: null } : s;
+        const known = s.customers.find((c) => c.id === customer.id);
+        return { ...s, naming: null, customer: known ?? { ...customer, type: "new", last_visit: null, usual_items: [] } };
+      }
+      const naming = state === "closed" || a.payload.bill_id !== s.done?.bill.bill_id ? null : a.payload;
+      return same(naming, s.naming) ? s : { ...s, naming };
     }
 
     case "view_changed":

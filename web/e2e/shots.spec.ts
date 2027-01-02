@@ -1,6 +1,6 @@
 // Every screen at the three sizes, to be looked at by a person: npm run shots, then open e2e/shots/.
 import { expect, type Page, test } from "@playwright/test";
-import { DEMO, mockApi, recorded, say, start } from "./mock";
+import { cards, confirmedNew, DEMO, mockApi, recorded, say, start } from "./mock";
 import { callStarts, hum, mockVoice, plays, tell } from "./voice";
 
 const SIZES = [[1440, 900], [1280, 720], [390, 844]] as const;
@@ -189,6 +189,48 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await page.evaluate(() => { (window as any).call.blocked = true; });
     await page.getByRole("button", { name: "Rohan Sharma" }).click();
     await page.getByText("The microphone is blocked").waitFor();
+  },
+  ...Object.fromEntries([7, 8, 15].map((count) => [`n1-${count}-customers`, async (page: Page) => {
+    await mockApi(page, { customers: cards(count) });
+    await page.goto("/");
+    await page.getByText("Who's at the counter?").waitFor();
+  }])),
+  "n2-all-customers": async (page) => {
+    await mockApi(page, { customers: cards(15) });
+    await page.goto("/");
+    await page.getByRole("button", { name: "All customers" }).click();
+    await page.getByLabel("Search by name").waitFor();
+  },
+  "n3-name": async (page) => {
+    await confirmedNew(page);
+    await page.getByLabel("Naam bata dijiye").waitFor();
+    await settled(page);
+  },
+  "n4-check": async (page) => {
+    await confirmedNew(page);
+    await say(page, "Suresh");
+    await page.getByLabel("Suresh ji, sahi hai?").waitFor();
+    await settled(page);
+  },
+  "n5-known": async (page) => {
+    await confirmedNew(page, { turns: [recorded.newcomer.order, recorded.newcomer.confirm, recorded.newcomer.known].map((body) => ({ body })) });
+    await say(page, "Suresh");
+    await page.getByRole("button", { name: "Yes, that's me" }).waitFor();
+    await settled(page);
+  },
+  "n7-known-at-once": async (page) => { // the longest of these replies: the name was told before the order
+    const known = recorded.newcomer.known.actions.find((a) => a.command === "name_step")!;
+    const text = "Shukriya, order pakka ho gaya. Ek Suresh pehle aa chuke hain. Aap wahi hain?";
+    const actions = recorded.newcomer.confirm.actions.map((a) => a.command === "name_step" ? known : a.command === "caption" && a.payload.who === "agent" ? { ...a, payload: { ...a.payload, text } } : a);
+    await confirmedNew(page, { turns: [{ body: recorded.newcomer.order }, { body: { ...recorded.newcomer.confirm, actions } }] });
+    await settled(page);
+  },
+  "n6-saved": async (page) => {
+    await confirmedNew(page, { tap: () => ({ body: recorded.newcomer.saved }) });
+    await page.getByLabel("Naam bata dijiye").fill("Suresh");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Saved to Suresh's history").waitFor();
+    await settled(page);
   },
   "d-store": async (page) => {
     await mockApi(page);

@@ -175,6 +175,13 @@ export function useShop() {
     if (now.current.bill) tap("bill_cancelled", { bill_id: now.current.bill.bill_id });
   }, [tap]);
 
+  /** Save, yes or no, and "No thanks", under a confirmed order. after: the answer is there. */
+  const answerName = useCallback((answer: { name: string } | { yes: boolean } | null, after: () => void) => {
+    const bill_id = now.current.naming?.bill_id;
+    if (bill_id === undefined) return;
+    tap(!answer ? "name_skipped" : "name" in answer ? "name_set" : "name_known", { bill_id, ...answer }, after);
+  }, [tap]);
+
   const nextCustomer = useCallback(() => {
     dispatch({ page: "pick_customer" });
     void load(); // stock and "usually buys" after the last order
@@ -209,6 +216,6 @@ export function useShop() {
     else if (problem?.retry) send(problem.retry);
   }, [choose, send]);
 
-  return { state, dispatch, choose, send, add, setQty, removeItem, cancelBill, nextCustomer, setLang, reset, retry, link, posting, hasKey: () => key.current !== "" };
+  return { state, dispatch, choose, send, add, setQty, removeItem, cancelBill, answerName, nextCustomer, setLang, reset, retry, link, posting, hasKey: () => key.current !== "" };
 }
 export type Shop = ReturnType<typeof useShop>;

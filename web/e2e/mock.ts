@@ -9,11 +9,13 @@ export interface Mock {
   /** Answers every tap. */
   tap: (body: { event: string; payload: { qty?: number } }) => Reply;
   down: boolean;
+  customers: unknown[];
+  session: unknown;
   /** Voqalize is connected. What a call needs in the page: voice.ts. */
   voice: boolean;
   /** Answers /api/voice/start. */
   start: Reply;
-  seen: { path: string; body: any }[];
+  seen: { path: string; body: any; device?: string }[];
 }
 export { recorded };
 
@@ -22,6 +24,8 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
     turns: [{ body: recorded.order }, { body: recorded.confirm }],
     tap: () => ({ body: recorded.tap }),
     down: false,
+    customers: recorded.bootstrap.customers,
+    session: recorded.session,
     voice: false,
     start: { body: {} },
     seen: [],
@@ -35,11 +39,11 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
   await page.route(/\/(api\/|healthz)/, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = route.request().postDataJSON();
-    mock.seen.push({ path, body });
+    mock.seen.push({ path, body, device: route.request().headers()["x-device"] });
     if (mock.down) return answer(route, "down");
     if (path === "/healthz") return answer(route, { body: { ok: true, voice: "off" } });
-    if (path === "/api/bootstrap") return answer(route, { body: { ...recorded.bootstrap, voice: mock.voice } });
-    if (path === "/api/session") return answer(route, { body: recorded.session });
+    if (path === "/api/bootstrap") return answer(route, { body: { ...recorded.bootstrap, customers: mock.customers, voice: mock.voice } });
+    if (path === "/api/session") return answer(route, { body: mock.session });
     if (path === "/api/voice/start") return answer(route, mock.start);
     if (path === "/api/turn") return answer(route, mock.turns.shift() ?? { body: recorded.order });
     if (path === "/api/tap") return answer(route, mock.tap(body));
@@ -49,6 +53,26 @@ export async function mockApi(page: Page, change: Partial<Mock> = {}): Promise<M
     }
     return answer(route, { status: 404, body: { error: "not_found", message: "Not found." } });
   });
+  return mock;
+}
+
+/** The first screen with this many cards, the one for a new customer included. */
+export function cards(count: number) {
+  const [walkIn, ...people] = [...recorded.bootstrap.customers].reverse();
+  const names = ["Suresh", "S. Kumar", "Lakshmi Narayanan", "Chini Lal", "Jo", "Mohammad Imran Qureshi", "Farida", "Venkatasubramaniam"];
+  const added = names.slice(0, count - people.length - 1).map((name, i) => (
+    { id: 20 + i, name, type: "regular", last_visit: "2027-01-02", usual_items: ["Parle-G Biscuits", "Modern White Bread", "Maggi Noodles"].slice(0, 1 + (i % 3)) }));
+  return [...added, ...people.reverse(), walkIn];
+}
+const { newcomer } = recorded;
+/** A new customer's order is confirmed, and she has asked for the name. */
+export async function confirmedNew(page: Page, change: Partial<Mock> = {}) {
+  const mock = await mockApi(page, { session: newcomer.session, turns: [newcomer.order, newcomer.confirm, newcomer.check].map((body) => ({ body })), ...change });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New customer" }).click();
+  await say(page, newcomer.order.actions[0].payload.text!);
+  await page.getByRole("button", { name: /^Confirm/ }).click();
+  await page.getByText("What just happened").waitFor();
   return mock;
 }
 

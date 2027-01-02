@@ -75,7 +75,9 @@ CREATE TABLE IF NOT EXISTS customers (
     name TEXT NOT NULL,
     phone TEXT,
     notes TEXT,
-    spoken_hi TEXT               -- first name in Devanagari, for the Hindi voice
+    spoken_hi TEXT,              -- first name in Devanagari, for the Hindi voice
+    added_at TEXT,               -- when the name was given at the counter; NULL = there from the start
+    added_by TEXT                -- a hash of the browser that gave it; NULL = everybody may see the name
 );
 CREATE TABLE IF NOT EXISTS bills (
     id INTEGER PRIMARY KEY,
@@ -96,7 +98,7 @@ CREATE TABLE IF NOT EXISTS purchases (
 );
 CREATE TABLE IF NOT EXISTS bill_effects (       -- what a confirmed bill has already done, so a retry does it once
     bill_id INTEGER NOT NULL REFERENCES bills(id),
-    effect TEXT NOT NULL,        -- deduct_stock | record_purchase | draft_reorder_message
+    effect TEXT NOT NULL,        -- deduct_stock | record_purchase | draft_reorder_message | create_customer:<name>
     result_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     PRIMARY KEY (bill_id, effect)
@@ -132,6 +134,8 @@ ADDED_COLUMNS = [  # columns that databases made by older versions lack
     ("products", "spoken_hi", "TEXT"),
     ("products", "call_name", "TEXT"),
     ("customers", "spoken_hi", "TEXT"),
+    ("customers", "added_at", "TEXT"),
+    ("customers", "added_by", "TEXT"),
 ]
 
 

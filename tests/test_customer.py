@@ -45,7 +45,7 @@ def test_create_customer_and_no_duplicate_phone():
     assert cs.find_customer("meena")["customer_id"] == new["customer_id"]
     again = cs.create_customer("Meena Devi", "+91 98400 44444")
     assert not again["created"] and again["customer_id"] == new["customer_id"]
-    assert cs.create_customer("Walk-in")["created"]
+    assert not cs.create_customer("Walk-in")["created"]  # the shared row
 
 
 @pytest.mark.parametrize("phrase", ["biscuit", "biskut", "cookies", "woh wala biscuit jo pichli baar liya tha"])

@@ -32,6 +32,16 @@ def closeness(a: str, b: str) -> float:
     return score if score >= (86 if min(len(a), len(b)) < 5 else 80) else 0.0
 
 
+def clean_name(name: str | None) -> str | None:
+    """A customer's name as it is stored, or None if it is not one: letters of any script, spaces and dots, 2 to 24 characters.
+    "suresh  kumar" -> "Suresh Kumar". Joiners, which some scripts can have between letters, are left out."""
+    name = unicodedata.normalize("NFC", (name or "").replace("\u200c", "").replace("\u200d", ""))
+    name = " ".join(name.split())
+    if not 2 <= len(name) <= 24 or not name[0].isalpha() or any(unicodedata.category(c)[0] not in "LM" and c not in " ." for c in name):
+        return None
+    return " ".join(w[0].upper() + (w[1:].lower() if w.isupper() and len(w) > 3 and "." not in w else w[1:]) for w in name.split())
+
+
 SOUNDS = [(re.compile(a), b) for a, b in [
     ("ch", "C"), ("sh", "s"), ("ph", "f"), ("h", ""), ("[ckq]+", "k"), ("w", "v"), ("z", "j"), ("x", "ks"),  # aspirates: महगी = मागी
     ("ie$|ee|y", "i"), ("oo", "u"), ("[ae]+i(?=.)|[ae]+", "a"), ("o", "u"), (r"(.)\1+", r"\1")]]

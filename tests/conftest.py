@@ -17,7 +17,7 @@ def no_llm(tmp_path, monkeypatch):
     if os.getenv("E2E") == "1":
         return
     monkeypatch.setenv("PARSER_MODE", "rules")
-    for name in ("STT_MODEL", "STT_PATIENCE", "VOICE_ACK"):
+    for name in ("STT_MODEL", "STT_PATIENCE", "VOICE_ACK", "NEW_CUSTOMERS"):
         monkeypatch.delenv(name, raising=False)  # the owner's .env must not change what the tests see
     monkeypatch.setenv("LLM_USAGE_FILE", str(tmp_path / "llm_usage.json"))
     monkeypatch.setenv("PARSE_CACHE_FILE", str(tmp_path / "parse_cache.json"))

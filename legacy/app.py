@@ -651,6 +651,8 @@ def counter_page():
             phone = "".join(c for c in raw if c.isdigit())
             name = re.sub(r"[\d+\-() ]{4,}", " ", raw).strip() or "Customer"
             r = create_customer(name, phone if len(phone) >= 4 else "")
+            if "error" in r:  # not a name: the phone number still counts
+                r = create_customer("Customer", phone if len(phone) >= 4 else "")
             if r.get("customer_id"):
                 ss.walkin_customer = customer = {"id": r["customer_id"], "name": r["name"]}
         context = {"customer": customer, "weekday": now.strftime("%A"), "pending_bill_id": ss.pending_bill_id}

@@ -56,6 +56,15 @@ export interface Confirmed {
   low: Stock[];
   reorders: Reorder[];
 }
+/** Where the question about a new customer's name stands. */
+export interface NameStep {
+  state: "ask" | "check" | "known" | "full" | "type" | "saved" | "closed";
+  /** 0 = they said who they are before they ordered. */
+  bill_id: number;
+  name: string;
+  /** Only when saved. */
+  customer: { id: number; name: string } | null;
+}
 export type FocusState = "found" | "added" | "removed" | "out_of_stock";
 export interface Focus {
   product_id: number;
@@ -92,6 +101,7 @@ export type ScreenAction = { id?: string } & (
   | { command: "item_focus"; payload: Focus }
   | { command: "item_swapped"; payload: Swap }
   | { command: "order_confirmed"; payload: Confirmed }
+  | { command: "name_step"; payload: NameStep }
   | { command: "view_changed"; payload: { view: "counter" | "store" } }
   | { command: "store_card"; payload: StoreCard }
   | { command: "caption"; payload: Caption }
@@ -154,6 +164,8 @@ export interface State {
   customers: Customer[];
   bill: Bill | null;
   done: Confirmed | null;
+  /** The open question about the name, under a confirmed order. */
+  naming: NameStep | null;
   captions: Caption[];
   /** The bill was changed by a tap after the last reply, so the total in that reply is old. */
   replyStale: boolean;

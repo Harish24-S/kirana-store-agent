@@ -22,9 +22,11 @@ STOPPING HALFWAY (the customer talks over the agent). handle() can be dropped at
   or was cut off without a goodbye. The page may then get a Show twice, which is safe.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import math
+import os
 import re
 import sys
 import time
@@ -36,11 +38,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent import listening  # noqa: E402
+from agent import listening, names  # noqa: E402
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
-from agent.parser import (Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, declines, offer_answer, romanise, says_confirm,  # noqa: E402
+from agent.parser import (ALL_ITEM_WORDS, Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, declines, detect_lang, offer_answer, romanise, says_confirm,  # noqa: E402
                           spoken_word, without_chatter)
-from agent.phrases import Called, Heard, Kinds, N, Name, Names, P, Rs, Say, Wali, Words, compose, short_name  # noqa: E402
+from agent.phrases import Called, FullName, Heard, Kinds, N, Name, Names, P, Rs, Say, Wali, Words, compose, first_name, short_name  # noqa: E402
 from agent.shop_words import DESCRIBING, KINDS, NEEDS, find_absent, find_rival, last_kind  # noqa: E402
 from common.text import norm  # noqa: E402
 
@@ -49,8 +51,9 @@ MAX_SESSIONS = 200  # remembered for switching between voice and typing; the one
 SESSION_TTL = 30 * 60  # seconds without a sentence or a tap until a session is forgotten
 CALL_TIMEOUT = 10.0  # seconds for one MCP call
 READS = {"search_products", "check_stock", "suggest_alternatives", "get_low_stock", "get_top_seller", "list_products", "list_catalog",
-         "get_bill", "list_customers",
+         "get_bill", "list_customers", "find_by_name",
          "find_customer", "get_customer", "get_purchase_history", "get_last_purchased", "get_supplier_for_products", "list_reorder_drafts"}
+NEW_CUSTOMERS = ("shared", "private")
 SERVERS = dict(zip(["inventory", "billing", "customer_memory", "supplier"], SERVER_FILES))
 
 
@@ -94,6 +97,17 @@ class CounterSession:
     refused: set[int] = field(default_factory=set)  # products turned down for another one; never suggested again for this bill
     noes: int = 0  # replies in a row that were only "we don't have that"
     noted: set[str] = field(default_factory=set)  # groceries we do not keep that are written down already for this session
+    device: str = ""  # which browser this is (see device_id); "" = unknown
+    name: dict | None = None  # the name a new customer has told her and nobody has saved yet: {name, spoken}
+    # Her open question about the name: {stage, bill_id (None before the order), nos (how often a name was wrong), known (the
+    # customer she asks about), quiet (she has asked something else since: "haan" and "nahi" are not about the name)}.
+    # stage: ask, check ("Suresh ji, sahi hai?"), known ("Aap wahi hain?"), full (the full name, please), type (only the field is left)
+    naming: dict | None = None
+    asked_name: int | None = None  # the bill after which she asked; she asks only once
+    unsaved: list[int] = field(default_factory=list)  # confirmed bills of this session that are still the walk-in's
+    not_them: set[int] = field(default_factory=set)  # known customers of that name who they are not
+    last_bill: list[dict] = field(default_factory=list)  # [{product_id, name, qty}] of their latest order, for the greeting
+    added_here: bool = False  # they gave their name at this counter
     last_order: dict | None = None  # payload of the last order_confirmed
     last_parse: ParseResult | None = None
     last_turn: dict | None = None  # {text, kind, before, heard}: see STOPPING HALFWAY
@@ -108,7 +122,8 @@ class CounterSession:
 
     def snapshot(self) -> dict:
         return {"qtys": self.qtys(), "tags": dict(self.tags), "swaps": dict(self.swaps), "last_product": self.last_product,
-                "this": self.this, "offer": self.offer, "question": self.question, "refused": set(self.refused), "noes": self.noes}
+                "this": self.this, "offer": self.offer, "question": self.question, "refused": set(self.refused), "noes": self.noes,
+                "naming": self.naming, "name": self.name}
 
     def heard_language(self, lang: str) -> None:
         self.other_language = self.other_language + 1 if lang != self.language else 0
@@ -118,6 +133,20 @@ class CounterSession:
     def clear_bill(self) -> None:
         self.bill, self.last_product = None, None
         self.tags, self.swaps = {}, {}
+
+
+def device_id(token: str | None) -> str:
+    """What is stored about the browser that added a name: a hash, so the database never holds the token itself."""
+    return hashlib.sha256(token.encode()).hexdigest()[:32] if token and re.fullmatch(r"[\w-]{16,64}", token, re.A) else ""
+
+
+def seen_by(device: str) -> str:
+    """Whose new names this browser may see, for the customer_memory tools; "" = everybody's. Env NEW_CUSTOMERS: shared (the
+    default: a shop's own device) or private (a public link: only the names that this browser added)."""
+    mode = (os.getenv("NEW_CUSTOMERS") or "shared").strip().lower()
+    if mode not in NEW_CUSTOMERS:
+        log.error("NEW_CUSTOMERS must be shared or private; taking private")
+    return "" if mode == "shared" else device or "nobody"
 
 
 def _deliver(session: CounterSession, event: Event, otherwise: Callable[[Event], None], copy: bool = False) -> None:
@@ -334,17 +363,18 @@ class StoreEngine:
             raise ToolFailed(f"{tool}: {out['error']}")
         return out
 
-    async def open_session(self, customer_id: int, language: str = "hi") -> CounterSession:
-        """A new counter session with the customer's name and history loaded. An unknown id becomes a walk-in."""
+    async def open_session(self, customer_id: int, language: str = "hi", device: str = "") -> CounterSession:
+        """A new counter session with the customer's name and history loaded. An unknown id, or a name that this browser may
+        not see, becomes a walk-in."""
         async with self.working():
-            return await self._open_session(customer_id, language)
+            return await self._open_session(customer_id, language, device)
 
-    async def _open_session(self, customer_id: int, language: str) -> CounterSession:
-        s = CounterSession({"id": None, "name": "Walk-in", "walk_in": True}, language)
+    async def _open_session(self, customer_id: int, language: str, device: str) -> CounterSession:
+        s = CounterSession({"id": None, "name": "Walk-in", "walk_in": True}, language, device=device)
         before = _turn.set(_Turn(s, lambda event: None))  # so these calls are in the trace too
         try:
             for cid in dict.fromkeys((customer_id, 0)):  # 0 = the shared walk-in customer
-                c = await self.call("customer_memory", "get_customer", {"customer_id": cid})
+                c = await self.call("customer_memory", "get_customer", {"customer_id": cid, "seen_by": seen_by(device)})
                 if c.get("found"):
                     s.customer = {"id": c["customer_id"], "name": c["name"], "spoken_hi": c["spoken_hi"],
                                   "walk_in": c["name"] == "Walk-in"}
@@ -372,8 +402,13 @@ class StoreEngine:
 
     async def greeting(self, s: CounterSession) -> Say:
         """The first thing the agent says. An open bill came over from the other mode. Someone who buys the same thing every week
-        is offered that, if it is in stock."""
+        is offered that, if it is in stock. Someone who gave their name here and has been once is offered the same order again."""
+        async with self.working():
+            return await self._hello(s)
+
+    async def _hello(self, s: CounterSession) -> Say:
         s.offer, s.question = [], None
+        self._name_can_wait(s)
         if s.bill:
             s.last_say = compose(s.language, [], ("other_open", {"total": Rs(s.bill["total"])}))
             return s.last_say
@@ -381,8 +416,7 @@ class StoreEngine:
         ending: tuple[str, dict] | str = ("welcome_back", {"name": Name(s.customer)}) if known else "welcome_new"
         if known and s.weekly and not s.last_order:
             pid = s.weekly["product_id"]
-            async with self.working():
-                found = (await self.call("inventory", "check_stock", {"product_ids": [pid]})).get("items")
+            found = (await self.call("inventory", "check_stock", {"product_ids": [pid]})).get("items")
             if found and found[0]["in_stock"]:
                 product = self._product(pid, s.weekly["name"])
                 usual = {"w": Wali(product), "a": P(product)}
@@ -390,6 +424,13 @@ class StoreEngine:
                 s.this = pid
                 s.offer = [{"product_id": pid, "name": s.weekly["name"], "qty": s.weekly["qty"], "tag": "usual"}]
                 s.question = compose(s.language, [], ("offer_usual", usual))
+        elif known and s.added_here and len(s.visits) == 1 and s.last_bill and not s.last_order:
+            found = (await self.call("inventory", "check_stock", {"product_ids": [i["product_id"] for i in s.last_bill]})).get("items")
+            if found and any(i["in_stock"] for i in found):  # if one of them is gone, "haan" brings the next best and says so
+                first = Names([self._product(i["product_id"], i["name"]) for i in s.last_bill[:3]], called=True)
+                ending = ("welcome_last_many" if len(s.last_bill) > 3 else "welcome_last", {"name": Name(s.customer), "last": first})
+                s.offer = [{**i, "tag": "last_time"} for i in s.last_bill]
+                s.question = compose(s.language, [], "offer_same")
         s.last_say = compose(s.language, [], ending)
         return s.last_say
 
@@ -401,13 +442,21 @@ class StoreEngine:
             s.last_say = compose(s.language, [], ("total_ask", {"total": Rs(s.bill["total"])}))
         else:
             s.last_say = compose(s.language, [], "anything_else" if s.last_order else "idle")
+            self._name_can_wait(s)
         return s.last_say
 
     def what_else(self, s: CounterSession) -> Say:
         """People talk, but not to her: a new question. It takes the place of the old one, so "haan" no longer means that."""
         s.offer, s.question = [], compose(s.language, [], "what_else")
         s.last_say = s.question
+        self._name_can_wait(s)
         return s.question
+
+    @staticmethod
+    def _name_can_wait(s: CounterSession) -> None:
+        """She has asked something else since "Naam bata dijiye": a "haan" is the answer to that. A name is still a name."""
+        if s.naming:
+            s.naming = {**s.naming, "quiet": True}
 
     # ---------- resetting the demo while the app runs ----------
 
@@ -427,7 +476,8 @@ class StoreEngine:
 
     async def reset(self, reseed: Callable[[], None]) -> None:
         """Run reseed() (in a thread) while no turn is running, and forget every open bill: bill ids start again, so an old
-        one would point at somebody else's bill. Sessions stay, with their customer."""
+        one would point at somebody else's bill. Sessions stay, with their customer; one who was added at the counter is gone,
+        and the id may soon be somebody else's, so that session goes on as a walk-in."""
         while self._reset_done:
             await self._reset_done.wait()
         self._reset_done = asyncio.Event()
@@ -445,8 +495,14 @@ class StoreEngine:
                     s.usual, s.weekly, s.last_order, s.last_turn = None, None, None, None
                     s.offer, s.question, s.last_say, s.refused = [], None, None, set()
                     s.noes, s.noted = 0, set()
+                    s.name, s.naming, s.asked_name, s.unsaved, s.not_them, s.last_bill = None, None, None, [], set(), []
                     _deliver(s, Show("bill_updated", {"bill": None}), lambda event: None)
             self.products = {p["product_id"]: p for p in (await self._need("inventory", "list_products", {}))["products"]}
+            walk_in = (await self._need("customer_memory", "get_customer", {"customer_id": 0}))["customer_id"]
+            there = {c["customer_id"] for c in (await self._need("customer_memory", "list_customers", {}))["customers"]}
+            for s in self.sessions.values():
+                if s.walk_in or s.customer["id"] not in there:
+                    s.customer, s.visits = {"id": walk_in, "name": "Walk-in", "spoken_hi": None, "walk_in": True}, []
         finally:
             self._reset_done.set()
             self._reset_done = None
@@ -456,6 +512,13 @@ class StoreEngine:
     async def meant_for_her(self, s: CounterSession, text: str) -> bool:
         """Voice only: False for what people in the shop say to each other. Rules and the product search; changes nothing and
         shows nothing. In doubt it is True: a missed order is worse than an answer to chatter."""
+        before = _turn.set(_Turn(s, lambda event: None))
+        try:
+            async with self.working():
+                if await self._read_name(s, text):
+                    return True
+        finally:
+            _turn.reset(before)
         if s.offer and offer_answer(text):
             return True
         if s.offer and s.offer[0].get("choose") and (picked := choice(text)) and picked[0] is not None:  # "doosra wala"
@@ -507,29 +570,42 @@ class StoreEngine:
         try:
             async with session.lock, self.working():  # turns never overlap
                 t0 = time.perf_counter()
-                names = [l["name"] for l in session.bill["lines"]] if session.bill else []
-                offer = self._open_offer(session, text)
+                on_bill = [l["name"] for l in session.bill["lines"]] if session.bill else []
+                told, full_text = await self._read_name(session, text), text
+                if told:
+                    text = told.get("rest") or text
+                only_name = told and not told.get("rest")
+                offer = [] if told else self._open_offer(session, text)
                 answer = offer_answer(text) if offer else None
                 if offer and not answer and offer[0].get("choose"):
                     answer, offer = await self._choice(session, text, offer)
-                if answer:
+                if only_name:
+                    parsed = ParseResult(Turn(intent="other", lang=detect_lang(text) if told.get("told") else session.language), "rules")
+                elif answer:
                     parsed = ParseResult(Turn(intent="order" if answer.qty else "other", lang=session.language), "rules")
                 else:
-                    parsed = await self.parser.parse(text, names)
+                    parsed = await self.parser.parse(text, on_bill)
                 state["parsing"] = False  # from here on the turn finishes even if nobody listens
                 session.last_parse = parsed
                 if session.on_parse:
                     session.on_parse(parsed)
-                kind = "answer" if answer else "order" if parsed.turn.intent == "change" else parsed.turn.intent
-                redo = self._is_repeat(session, text, kind)
+                kind = "name" if only_name else "answer" if answer else "order" if parsed.turn.intent == "change" else parsed.turn.intent
+                redo = self._is_repeat(session, full_text, kind)
                 before = session.last_turn["before"] if redo else session.snapshot()
                 may_confirm = may_confirm or says_confirm(text) or redo and session.last_turn["may_confirm"]
-                session.last_turn = state["turn"] = {"text": text, "kind": kind, "before": before, "heard": False, "may_confirm": may_confirm}
+                session.last_turn = state["turn"] = {"text": full_text, "kind": kind, "before": before, "heard": False, "may_confirm": may_confirm}
                 session.offer, session.question = [], None  # any other sentence ends it
+                if parsed.turn.intent not in ("repeat", "wait"):
+                    session.naming = None
+                if told and told.get("name") and not only_name and session.walk_in:  # the order first; she asks about the name after it
+                    session.name = told["name"]
                 session.noes = before["noes"] if parsed.turn.intent in ("repeat", "wait") and not answer else 0
                 _turn.set(_Turn(session, emit, redo))
                 try:
-                    if answer and not (session.bill and session.bill["status"] == "confirmed"):
+                    if only_name:
+                        session.heard_language(parsed.turn.lang)
+                        await self._name_turn(session, told, before, emit)
+                    elif answer and not (session.bill and session.bill["status"] == "confirmed"):
                         await self._answer_offer(session, text, offer, answer, before, emit)
                     else:
                         await self._act(session, text, parsed.turn, before, redo, emit)
@@ -537,6 +613,8 @@ class StoreEngine:
                     log.exception("turn failed")
                     session.trace.append({"server": "engine", "tool": "turn", "args": {"text": text}, "ms": 0, "ok": False,
                                           "result_preview": f"{type(e).__name__}: {e}"[:300]})
+                    if only_name:  # the same answer again tries again
+                        session.naming, session.name = before["naming"], before["name"]
                     emit(compose(session.language, [], "error"))
                 if not said:
                     emit(compose(session.language, [], "other"))
@@ -590,7 +668,7 @@ class StoreEngine:
             else:
                 await self._ask(s, [Item(say=norm(self._product(pid)["name"]))], emit)
         elif turn.intent == "repeat":
-            s.offer, s.question = before["offer"], before["question"]  # she asks the same again, so "haan" answers it
+            s.offer, s.question, s.naming = before["offer"], before["question"], before["naming"]  # she asks the same again, so "haan" answers it
             emit(s.last_say or self.reminder(s))
         elif turn.intent == "wait":
             emit(compose(s.language, [], "go_on"))
@@ -1080,7 +1158,8 @@ class StoreEngine:
             return
         h = await self.call("customer_memory", "get_purchase_history", {"customer_id": s.customer["id"], "limit": 50})
         if "error" not in h:
-            s.usual, s.visits, s.weekly = h["usual_items"], h["visits"], h["weekly"]
+            s.usual, s.visits, s.weekly, s.last_bill = h["usual_items"], h["visits"], h["weekly"], h["last_bill"]
+            s.added_here = h["added_here"]
 
     def _product(self, product_id: int, name: str = "") -> dict:
         return self.products.get(product_id) or {"product_id": product_id, "name": name, "spoken_hi": None}
@@ -1451,7 +1530,7 @@ class StoreEngine:
     async def _confirm_turn(self, s: CounterSession, redo: bool, emit) -> None:
         if not s.bill:
             if redo and s.last_order:  # it went through, but the customer did not hear the end
-                self._say_confirmed(s, emit)
+                await self._say_confirmed(s, emit)
             else:
                 emit(compose(s.language, [], "already_confirmed" if s.last_order else "no_bill"))
             return
@@ -1470,12 +1549,193 @@ class StoreEngine:
         s.last_order = {"bill": self._view(s, done["bill"]), **{k: done[k] for k in ("stock", "low", "reorders")}}
         s.clear_bill()
         s.usual, s.refused, s.this = None, set(), None  # the history has a new visit
-        self._say_confirmed(s, emit)
+        if s.walk_in and bill_id not in s.unsaved:
+            s.unsaved.append(bill_id)
+        await self._say_confirmed(s, emit)
+
+    async def _say_confirmed(self, s: CounterSession, emit) -> None:
+        emit(Show("order_confirmed", s.last_order))
+        bill_id, ending = s.last_order["bill"]["bill_id"], ("confirmed", {"total": Rs(s.last_order["bill"]["total"])})
+        if s.walk_in and s.customer.get("id") and bill_id in s.unsaved:
+            if s.name:
+                try:
+                    ending = await self._ask_about(s, s.name, bill_id, 0, emit, after="confirmed")
+                except ToolFailed:  # the order is confirmed: that is what the customer has to hear
+                    log.exception("could not look up a name")
+            elif s.asked_name in (None, bill_id):
+                s.asked_name = bill_id
+                self._name_step(s, "ask", bill_id, emit)
+                s.question = None  # a silence does not bring it back
+                ending = "name_ask"
+        emit(compose(s.language, [], ending))
+
+    # ---------- the name of a new customer ----------
+
+    def _thing(self, word: str) -> bool:
+        """Something to buy, sold here or not: "chini", "पेप्सी"."""
+        roman = romanise(word)
+        if {word, roman} & (ALL_ITEM_WORDS | self._vocabulary()):
+            return True
+        if names.is_common(word):  # "Sona" is gold too, but not here
+            return False
+        return find_absent([roman], [word]) is not None or find_rival([roman], [word]) is not None
+
+    async def _read_name(self, s: CounterSession, text: str) -> dict | None:
+        """What a sentence says about the customer's name: {yes}, {no}, {name, rest, told (they said that it is their name)},
+        {name, no} for "nahi, Ramesh", or {ask} for "naam likh lo". None = nothing. Changes nothing."""
+        repeat = self._is_repeat(s, text, "name")
+        naming = s.last_turn["before"]["naming"] if repeat else s.naming
+        if naming and self._is_repeat(s, text, "confirm"):
+            naming = None  # the "haan" that confirmed the order again: its reply was cut off
+        stage = naming["stage"] if naming else None
+        found = names.told(text, self._thing)
+        if stage in ("check", "known") and not naming.get("quiet"):
+            if found and not found.rest.strip() or found and names.says_yes(found.rest):  # "haan, mera naam Suresh hai"
+                if stage == "check" and names.same(found.name, s.name or found.name):
+                    return {"yes": True}
+            if names.says_yes(text):
+                return {"yes": True}
+            if names.says_no(text):
+                return {"no": True}
+            if name := found.name if found and names.says_no(found.rest) else names.corrected(text, self._thing):
+                return {"no": True, "name": name}
+        elif stage in ("ask", "full", "type") and not naming.get("quiet"):
+            if stage == "ask" and names.plain_yes(text):
+                return {"yes": True}
+            if names.says_no(text):
+                return {"no": True}
+        if found:
+            return {"name": found.name, "rest": found.rest, "told": True}
+        if names.about_the_name(text):
+            return {"ask": True}
+        if stage in ("ask", "check", "known", "full") and (bare := names.alone(text, self._thing)):
+            name, doubtful = bare
+            if doubtful:  # "chini lal", or something to buy after all
+                hit = await self._need("inventory", "search_products", {"query": text, "limit": 1})
+                words = norm(text).split()
+                roman = [romanise(w) for w in words]
+                if hit["matches"] and not hit.get("unknown") or find_absent(roman, words) or find_rival(roman, words):
+                    return None
+            return {"yes": True} if stage == "check" and s.name and names.same(name, s.name) else {"name": name}
+        return None
+
+    def _name_step(self, s: CounterSession, stage: str, bill_id: int | None, emit, name: dict | None = None, nos: int = 0, known: dict | None = None) -> None:
+        """Her next question about the name. The page has a field for it, but only after an order."""
+        s.naming = {"stage": stage, "bill_id": bill_id, "nos": nos, "known": known}
+        if bill_id is not None:
+            self._show_name(stage, bill_id, emit, first_name(known["name"]) if known else name["name"] if name else "")
 
     @staticmethod
-    def _say_confirmed(s: CounterSession, emit) -> None:
-        emit(Show("order_confirmed", s.last_order))
-        emit(compose(s.language, [], ("confirmed", {"total": Rs(s.last_order["bill"]["total"])})))
+    def _show_name(state: str, bill_id: int, emit, name: str = "", customer: dict | None = None) -> None:
+        emit(Show("name_step", {"state": state, "bill_id": bill_id, "name": name, "customer": customer}))
+
+    async def _ask_about(self, s: CounterSession, name: dict, bill_id: int | None, nos: int, emit, after: str = "name") -> tuple[str, dict]:
+        """"Suresh ji, sahi hai?", or "Ek Suresh pehle aa chuke hain. Aap wahi hain?". Returns the ending. Before the order
+        (bill_id None) a name that nobody has is just kept."""
+        s.name = name
+        found = await self._need("customer_memory", "find_by_name",
+                                 {"name": name["name"], "spoken_hi": name["spoken"] or "", "seen_by": seen_by(s.device)})
+        known = next((c for c in found["customers"] if c["customer_id"] not in s.not_them), None)
+        if known:
+            self._name_step(s, "known", bill_id, emit, known=known, nos=nos)
+            values = {"name": Name(known)}
+            s.question = compose(s.language, [], ("name_known", values))
+            return ("confirmed_known" if after == "confirmed" else "name_known"), values
+        if bill_id is None:
+            return "name_kept", {"name": self._called(name)}
+        self._name_step(s, "check", bill_id, emit, name=name, nos=nos)
+        s.question = compose(s.language, [], ("name_check", {"name": FullName(name)}))
+        return ("confirmed_name" if after == "confirmed" else "name_check"), {"name": FullName(name)}
+
+    @staticmethod
+    def _called(name: dict) -> Name:
+        """The first name of somebody who is not saved."""
+        return Name({"name": name["name"], "spoken_hi": StoreEngine._spoken_first(name)})
+
+    @staticmethod
+    def _spoken_first(name: dict) -> str | None:
+        """The first name in Devanagari, as customers.spoken_hi keeps it."""
+        if not name.get("spoken"):
+            return None
+        return name["spoken"].split()[0] if first_name(name["name"]) != name["name"] else name["spoken"]
+
+    async def _name_turn(self, s: CounterSession, told: dict, before: dict, emit) -> None:
+        """A sentence that is only about the name."""
+        naming = before["naming"] or {"stage": None, "bill_id": None, "nos": 0, "known": None}
+        s.name = before["name"]  # a repeat starts from here
+        stage, bill_id, nos = naming["stage"], naming["bill_id"], naming["nos"]
+        name = told.get("name")
+        if told.get("no") and stage in ("check", "known"):
+            if stage == "known":
+                s.not_them.add(naming["known"]["customer_id"])
+            else:
+                nos += 1
+            if stage == "check" and nos > 1:  # wrong twice: speech does not get this name
+                s.name = name
+                ending = "name_type"
+                self._name_step(s, "type", bill_id, emit, name=name, nos=nos)
+            elif name:
+                ending = await self._ask_about(s, name, bill_id, nos, emit)
+            else:
+                ending = "name_full" if stage == "known" else "name_again"
+                s.name = s.name if stage == "known" else None
+                self._name_step(s, "full" if stage == "known" else "ask", bill_id, emit, nos=nos)
+                s.question = compose(s.language, [], ending)
+        elif told.get("no"):
+            ending = self._no_name(s, bill_id, emit)
+        elif told.get("yes") and stage == "ask":
+            s.naming, ending = {**naming, "quiet": False}, "name_please"
+        elif told.get("ask"):  # "naam likh lo"
+            if s.walk_in:
+                self._name_step(s, "ask", s.unsaved[-1] if s.unsaved and not s.bill else None, emit)
+            ending = "name_please" if s.walk_in else ("name_kept", {"name": Name(s.customer)})
+        elif told.get("yes") and stage == "known":
+            ending = await self._become(s, naming["known"], emit)
+        elif told.get("yes"):
+            ending = await self._save_name(s, s.name, emit, bill_id)
+        elif not s.walk_in and before["naming"] is None:  # we know who they are: a name is still not a product
+            ending = "name_kept", {"name": Name(s.customer) if names.same({"name": first_name(name["name"])}, {"name": first_name(s.customer["name"])}) else self._called(name)}
+        elif stage == "type":
+            s.name, ending = name, "name_look"
+            self._name_step(s, "type", bill_id, emit, name=name, nos=nos)
+        else:
+            after_order = bill_id or (s.unsaved[-1] if s.unsaved and not s.bill else None)
+            ending = await self._ask_about(s, name, after_order, nos, emit)
+        emit(ending if isinstance(ending, Say) else compose(s.language, [], ending))
+
+    def _no_name(self, s: CounterSession, bill_id: int | None, emit) -> tuple[str, dict] | str:
+        """"nahi", "No thanks": fine, and she does not ask again. Before the order the name they said is still kept."""
+        s.naming = None
+        if bill_id is None:
+            return ("name_kept", {"name": self._called(s.name)}) if s.name else "as_you_like"
+        s.name, s.asked_name = None, bill_id
+        self._show_name("closed", bill_id, emit)
+        return "as_you_like"
+
+    async def _save_name(self, s: CounterSession, name: dict, emit, bill_id: int) -> tuple[str, dict] | str:
+        """A new customer. Once per bill and name, so the same Save twice is one customer."""
+        made = await self._need("customer_memory", "create_customer", {
+            "name": name["name"], "spoken_hi": self._spoken_first(name) or "", "bill_id": bill_id, "added_by": s.device or "nobody"})
+        return await self._become(s, made, emit)
+
+    async def _become(self, s: CounterSession, customer: dict, emit) -> tuple[str, dict] | str | Say:
+        """This session is that customer's from now on, with every order made in it. Safe to repeat."""
+        for bill_id in [*s.unsaved, *([s.bill["bill_id"]] if s.bill else [])]:
+            await self._need("customer_memory", "assign_bill", {"bill_id": bill_id, "customer_id": customer["customer_id"]})
+        last = s.unsaved[-1] if s.unsaved else s.last_order["bill"]["bill_id"] if s.last_order else None
+        s.customer = {"id": customer["customer_id"], "name": customer["name"], "spoken_hi": customer.get("spoken_hi"), "walk_in": False}
+        s.unsaved, s.name, s.naming, s.question = [], None, None, None
+        if s.last_order:
+            s.last_order = {**s.last_order, "bill": {**s.last_order["bill"], "customer_name": customer["name"]}}
+        s.usual = None
+        await self._load_history(s)
+        self._show_name("saved", last or 0, emit, customer["name"], {"id": customer["customer_id"], "name": customer["name"]})
+        if s.bill:
+            emit(Show("bill_updated", {"bill": self.view(s)}))
+            return "welcome_open", {"name": Name(s.customer), "total": Rs(s.bill["total"])}
+        if s.last_order:
+            return "name_saved", {"name": Name(s.customer)}
+        return await self._hello(s)
 
     async def _confirm(self, bill_id: int) -> dict:
         """One task per bill. A repeated confirm awaits the same task; only a failed one is started again."""
@@ -1516,6 +1776,7 @@ class StoreEngine:
     # ---------- buttons on the page: no model, no parsing ----------
 
     async def _button(self, s: CounterSession, bill_id: int, work, copy: bool) -> list[Event]:
+        """work(emit, offer): offer = what she had offered when the button was pressed."""
         events: list[Event] = []
         s.last_used = time.monotonic()
 
@@ -1531,7 +1792,7 @@ class StoreEngine:
                 offer = s.offer
                 s.noes = 0
                 s.last_turn = None  # the customer saw the bill and changed it: nothing to redo
-                s.offer, s.question, s.last_say = [], None, None  # the next "haan" is about the bill again
+                s.offer, s.question, s.last_say, s.naming = [], None, None, None  # the next "haan" is about the bill again
                 try:
                     await work(emit, offer)
                 except ToolFailed:
@@ -1579,3 +1840,56 @@ class StoreEngine:
             session.this = None
 
         return await self._button(session, bill_id, work, copy)
+
+    async def set_name(self, session: CounterSession, bill_id: int, name: str, copy: bool = False) -> list[Event]:
+        """Save, under "What just happened". A name we know is asked about first."""
+        async def work(emit, naming):
+            typed = names.typed(name)
+            if not typed:
+                session.naming = naming
+                emit(compose(session.language, [], "name_bad"))
+                return
+            if session.name and names.same(typed, session.name):  # as she heard it: she knows how to say it too
+                typed = session.name
+            ending = await self._ask_about(session, typed, None, naming["nos"] if naming else 0, emit)
+            if ending[0] == "name_known":  # the page has to show the question
+                self._name_step(session, "known", bill_id, emit, known=session.naming["known"])
+            else:
+                ending = await self._save_name(session, typed, emit, bill_id)
+            emit(compose(session.language, [], ending))
+
+        return await self._name_button(session, bill_id, work, copy)
+
+    async def known_name(self, session: CounterSession, bill_id: int, yes: bool, copy: bool = False) -> list[Event]:
+        """The two buttons under "Ek Suresh pehle aa chuke hain. Aap wahi hain?"."""
+        async def work(emit, naming):
+            if naming and naming["stage"] == "known":
+                session.naming = naming
+                await self._name_turn(session, {"yes": True} if yes else {"no": True}, session.snapshot(), emit)
+            else:  # an old page
+                self._name_step(session, "ask", bill_id, emit, name=session.name)
+
+        return await self._name_button(session, bill_id, work, copy)
+
+    async def skip_name(self, session: CounterSession, bill_id: int, copy: bool = False) -> list[Event]:
+        async def work(emit, naming):
+            emit(compose(session.language, [], self._no_name(session, bill_id, emit)))
+
+        return await self._name_button(session, bill_id, work, copy)
+
+    async def _name_button(self, s: CounterSession, bill_id: int, work, copy: bool) -> list[Event]:
+        """work(emit, naming) for a bill of this session that is still nobody's. Otherwise only what is true now is shown."""
+        async def check(emit, offer):
+            if bill_id in s.unsaved and s.walk_in:
+                try:
+                    await work(emit, naming)
+                except ToolFailed:
+                    s.naming = naming  # Save or "haan" can try again
+                    raise
+            elif s.walk_in:
+                self._show_name("closed", bill_id, emit)
+            else:  # Save twice
+                self._show_name("saved", bill_id, emit, s.customer["name"], {"id": s.customer["id"], "name": s.customer["name"]})
+
+        naming = s.naming
+        return await self._button(s, 0, check, copy)

@@ -1,14 +1,18 @@
+import { useState } from "react";
+import { Users } from "lucide-react";
 import { Pack } from "./Pack";
 import type { Customer } from "../state/types";
 import type { Shop } from "../state/useShop";
 import { lookOf } from "../goods";
 import { firstName, NOTES, words } from "../words";
+import { AllCustomers } from "./AllCustomers";
 import { Avatar } from "./Avatar";
 import { Garland } from "./Garland";
 import "./Picker.css";
 
 const BACK = ["Dhara Kachi Ghani Mustard Oil", "Tata Tea Premium", "Maggi Noodles", "Mother Dairy Toned Milk", "Aashirvaad Whole Wheat Atta"];
 const FRONT = ["Farm Eggs", "Britannia Good Day Cashew", "Lux Soap", "Modern White Bread"];
+const CARDS = 7; // one row, the card for a new customer included
 const KIND: Record<string, string> = { Dhara: "oil", Tata: "tea", Maggi: "noodles", Mother: "milk", Aashirvaad: "atta" };
 
 /** Some of the goods, standing on the counter. */
@@ -22,6 +26,10 @@ const Display = () => (
 export function Picker({ shop, choose }: { shop: Shop; choose: (c: Customer) => void }) {
   const { state } = shop;
   const t = words(state.lang);
+  const [all, setAll] = useState(false);
+  const people = state.customers.filter((c) => c.id); // the newest first
+  const many = people.length + 1 > CARDS;
+  const cards = many ? [...people.slice(0, CARDS - 2), ...state.customers.filter((c) => !c.id)] : state.customers;
   const kind = (label: string) => state.products.find((p) => p.label === label)?.category ?? "";
   return (
     <main className="door">
@@ -36,7 +44,7 @@ export function Picker({ shop, choose }: { shop: Shop; choose: (c: Customer) => 
         {state.problem && <p className="wrong" role="alert">{state.problem.message}</p>}
         {!state.problem && state.voice.note && <p className="wrong" role="alert">{NOTES[state.voice.note]}</p>}
         <ul>
-          {state.customers.map((c) => (
+          {cards.map((c) => (
             <li key={c.id}>
               <button onClick={() => choose(c)}>
                 <Avatar customer={c} />
@@ -49,8 +57,18 @@ export function Picker({ shop, choose }: { shop: Shop; choose: (c: Customer) => 
               </button>
             </li>
           ))}
+          {many && (
+            <li>
+              <button onClick={() => setAll(true)}>
+                <span className="avatar everybody" aria-hidden><Users size={24} /></span>
+                <strong>All customers</strong>
+                <span className="usual">{people.length} names</span>
+              </button>
+            </li>
+          )}
         </ul>
       </section>
+      {all && <AllCustomers people={people} kind={kind} choose={choose} close={() => setAll(false)} />}
     </main>
   );
 }

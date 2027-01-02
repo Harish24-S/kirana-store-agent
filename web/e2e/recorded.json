@@ -1070,5 +1070,431 @@
    }
   ],
   "ms": 8
+ },
+ "newcomer": {
+  "session": {
+   "session_id": "f06f56a86c5f4a229a8c8c049b201011",
+   "say": {
+    "voice": "नमस्ते जी, आज क्या दे दूँ?",
+    "screen": "Namaste ji, aaj kya de doon?"
+   },
+   "actions": [
+    {
+     "command": "caption",
+     "payload": {
+      "who": "agent",
+      "text": "Namaste ji, aaj kya de doon?"
+     }
+    }
+   ]
+  },
+  "order": {
+   "say": {
+    "voice": "कुल अड़तीस रुपये, पक्का कर दूँ?",
+    "screen": "Kul ₹38, pakka kar doon?"
+   },
+   "actions": [
+    {
+     "command": "caption",
+     "payload": {
+      "who": "customer",
+      "text": "2 Maggi aur 1 Parle-G dena"
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "inventory",
+      "tool": "search_products",
+      "ms": 12,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "inventory",
+      "tool": "search_products",
+      "ms": 14,
+      "ok": true
+     }
+    },
+    {
+     "command": "item_focus",
+     "payload": {
+      "product_id": 1,
+      "state": "found"
+     }
+    },
+    {
+     "command": "item_focus",
+     "payload": {
+      "product_id": 7,
+      "state": "found"
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "billing",
+      "tool": "create_draft_bill",
+      "ms": 7,
+      "ok": true
+     }
+    },
+    {
+     "command": "bill_updated",
+     "payload": {
+      "bill": {
+       "bill_id": 256,
+       "status": "draft",
+       "customer_name": "Walk-in",
+       "total": 38,
+       "lines": [
+        {
+         "product_id": 1,
+         "name": "Maggi 2-Minute Noodles 70g",
+         "qty": 2,
+         "unit_price": 14.0,
+         "line_total": 28.0,
+         "tag": null,
+         "note": null
+        },
+        {
+         "product_id": 7,
+         "name": "Parle-G Biscuits 80g",
+         "qty": 1,
+         "unit_price": 10.0,
+         "line_total": 10.0,
+         "tag": null,
+         "note": null
+        }
+       ]
+      }
+     }
+    },
+    {
+     "command": "caption",
+     "payload": {
+      "who": "agent",
+      "text": "Kul ₹38, pakka kar doon?"
+     }
+    }
+   ],
+   "ms": 34
+  },
+  "confirm": {
+   "say": {
+    "voice": "शुक्रिया, ऑर्डर पक्का हो गया। नाम बता दीजिए, अगली बार याद रखूँगी।",
+    "screen": "Shukriya, order pakka ho gaya. Naam bata dijiye, agli baar yaad rakhoongi."
+   },
+   "actions": [
+    {
+     "command": "caption",
+     "payload": {
+      "who": "customer",
+      "text": "haan, confirm kar do"
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "billing",
+      "tool": "get_bill",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "inventory",
+      "tool": "check_stock",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "billing",
+      "tool": "confirm_bill",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "inventory",
+      "tool": "deduct_stock",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "record_purchase",
+      "ms": 4,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "inventory",
+      "tool": "get_low_stock",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "supplier",
+      "tool": "draft_reorder_message",
+      "ms": 10,
+      "ok": true
+     }
+    },
+    {
+     "command": "order_confirmed",
+     "payload": {
+      "bill": {
+       "bill_id": 256,
+       "status": "confirmed",
+       "customer_name": "Walk-in",
+       "total": 38,
+       "lines": [
+        {
+         "product_id": 1,
+         "name": "Maggi 2-Minute Noodles 70g",
+         "qty": 2,
+         "unit_price": 14.0,
+         "line_total": 28.0,
+         "tag": null,
+         "note": null
+        },
+        {
+         "product_id": 7,
+         "name": "Parle-G Biscuits 80g",
+         "qty": 1,
+         "unit_price": 10.0,
+         "line_total": 10.0,
+         "tag": null,
+         "note": null
+        }
+       ]
+      },
+      "stock": [
+       {
+        "product_id": 1,
+        "name": "Maggi 2-Minute Noodles 70g",
+        "stock": 3
+       },
+       {
+        "product_id": 7,
+        "name": "Parle-G Biscuits 80g",
+        "stock": 39
+       }
+      ],
+      "low": [
+       {
+        "product_id": 4,
+        "name": "Amul Taaza Milk 500ml",
+        "stock": 0,
+        "reorder_level": 10,
+        "reorder_qty": 40,
+        "supplier_id": 2,
+        "category": "milk"
+       },
+       {
+        "product_id": 1,
+        "name": "Maggi 2-Minute Noodles 70g",
+        "stock": 3,
+        "reorder_level": 5,
+        "reorder_qty": 48,
+        "supplier_id": 1,
+        "category": "noodles"
+       }
+      ],
+      "reorders": [
+       {
+        "draft_id": 1,
+        "supplier": "Sharma Dairy",
+        "message": "Namaste Sharma ji, kal tak bhej dijiye:\n- Amul Taaza Milk 500ml – 40 pcs\nDhanyavaad!\n– Kirana Saathi, Shop #4",
+        "wa_link": "https://wa.me/?text=Namaste%20Sharma%20ji%2C%20kal%20tak%20bhej%20dijiye%3A%0A-%20Amul%20Taaza%20Milk%20500ml%20%E2%80%93%2040%20pcs%0ADhanyavaad%21%0A%E2%80%93%20Kirana%20Saathi%2C%20Shop%20%234"
+       },
+       {
+        "draft_id": 2,
+        "supplier": "Gupta Distributors",
+        "message": "Namaste Gupta ji, kal tak bhej dijiye:\n- Maggi 2-Minute Noodles 70g – 48 pcs\nDhanyavaad!\n– Kirana Saathi, Shop #4",
+        "wa_link": "https://wa.me/?text=Namaste%20Gupta%20ji%2C%20kal%20tak%20bhej%20dijiye%3A%0A-%20Maggi%202-Minute%20Noodles%2070g%20%E2%80%93%2048%20pcs%0ADhanyavaad%21%0A%E2%80%93%20Kirana%20Saathi%2C%20Shop%20%234"
+       }
+      ]
+     }
+    },
+    {
+     "command": "name_step",
+     "payload": {
+      "state": "ask",
+      "bill_id": 256,
+      "name": "",
+      "customer": null
+     }
+    },
+    {
+     "command": "caption",
+     "payload": {
+      "who": "agent",
+      "text": "Shukriya, order pakka ho gaya. Naam bata dijiye, agli baar yaad rakhoongi."
+     }
+    }
+   ],
+   "ms": 30
+  },
+  "check": {
+   "say": {
+    "voice": "सुरेश जी, सही है?",
+    "screen": "Suresh ji, sahi hai?"
+   },
+   "actions": [
+    {
+     "command": "caption",
+     "payload": {
+      "who": "customer",
+      "text": "Suresh"
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "find_by_name",
+      "ms": 4,
+      "ok": true
+     }
+    },
+    {
+     "command": "name_step",
+     "payload": {
+      "state": "check",
+      "bill_id": 256,
+      "name": "Suresh",
+      "customer": null
+     }
+    },
+    {
+     "command": "caption",
+     "payload": {
+      "who": "agent",
+      "text": "Suresh ji, sahi hai?"
+     }
+    }
+   ],
+   "ms": 6
+  },
+  "saved": {
+   "actions": [
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "find_by_name",
+      "ms": 7,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "create_customer",
+      "ms": 4,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "assign_bill",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "get_purchase_history",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "name_step",
+     "payload": {
+      "state": "saved",
+      "bill_id": 256,
+      "name": "Suresh",
+      "customer": {
+       "id": 8,
+       "name": "Suresh"
+      }
+     }
+    },
+    {
+     "command": "caption",
+     "payload": {
+      "who": "agent",
+      "text": "Dhanyavaad Suresh ji, agli baar yaad rakhoongi."
+     }
+    }
+   ]
+  },
+  "known": {
+   "say": {
+    "voice": "एक सुरेश पहले आ चुके हैं। आप वही हैं?",
+    "screen": "Ek Suresh pehle aa chuke hain. Aap wahi hain?"
+   },
+   "actions": [
+    {
+     "command": "caption",
+     "payload": {
+      "who": "customer",
+      "text": "Suresh"
+     }
+    },
+    {
+     "command": "tool_called",
+     "payload": {
+      "server": "customer_memory",
+      "tool": "find_by_name",
+      "ms": 3,
+      "ok": true
+     }
+    },
+    {
+     "command": "name_step",
+     "payload": {
+      "state": "known",
+      "bill_id": 256,
+      "name": "Suresh",
+      "customer": null
+     }
+    },
+    {
+     "command": "caption",
+     "payload": {
+      "who": "agent",
+      "text": "Ek Suresh pehle aa chuke hain. Aap wahi hain?"
+     }
+    }
+   ],
+   "ms": 5
+  }
  }
 }

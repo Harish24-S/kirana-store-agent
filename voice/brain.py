@@ -78,6 +78,14 @@ class OrderConfirmed(Action, name="order_confirmed"):
     reorders: list[dict]
 
 
+class NameStep(Action, name="name_step"):
+    """Where the question about a new customer's name stands. bill_id 0 = nothing was confirmed yet."""
+    state: Literal["ask", "check", "known", "full", "type", "saved", "closed"]
+    bill_id: int
+    name: str
+    customer: dict | None  # {id, name} when saved
+
+
 class ViewChanged(Action, name="view_changed"):
     view: Literal["counter", "store"]
 
@@ -105,7 +113,7 @@ class TooNoisy(Action, name="too_noisy"):
 
 
 ACTIONS = {cls.__voqal_action__: cls for cls in
-           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, ViewChanged, StoreCard, Caption, ToolCalled, TooNoisy)}
+           (BillUpdated, ItemFocus, ItemSwapped, OrderConfirmed, NameStep, ViewChanged, StoreCard, Caption, ToolCalled, TooNoisy)}
 
 
 # ---------- page events (page -> brain) ----------
@@ -125,13 +133,30 @@ class BillCancelled(AppEvent, name="bill_cancelled"):
     bill_id: int
 
 
+class NameSet(AppEvent, name="name_set"):
+    """Save, under the confirmed order."""
+    bill_id: int
+    name: str
+
+
+class NameKnown(AppEvent, name="name_known"):
+    """Yes or no to "Aap wahi hain?"."""
+    bill_id: int
+    yes: bool
+
+
+class NameSkipped(AppEvent, name="name_skipped"):
+    bill_id: int
+
+
 class Typed(AppEvent, name="typed"):
     """Sent right before the same text arrives as a user turn. Only in a call: /api/turn needs no such sign."""
     text: str
 
 
-EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled)  # the taps, in a call and for /api/tap
-CALL_EVENTS = AppEvents(QtySet, ItemRemoved, BillCancelled, Typed)
+TAPS = (QtySet, ItemRemoved, BillCancelled, NameSet, NameKnown, NameSkipped)
+EVENTS = AppEvents(*TAPS)  # in a call and for /api/tap
+CALL_EVENTS = AppEvents(*TAPS, Typed)
 
 
 async def apply_tap(engine: StoreEngine, counter: CounterSession, e: AppEvent, copy: bool = False) -> list:
@@ -143,6 +168,12 @@ async def apply_tap(engine: StoreEngine, counter: CounterSession, e: AppEvent, c
             return await engine.remove_item(counter, e.bill_id, e.product_id, copy)
         case BillCancelled():
             return await engine.cancel_bill(counter, e.bill_id, copy)
+        case NameSet():
+            return await engine.set_name(counter, e.bill_id, e.name, copy)
+        case NameKnown():
+            return await engine.known_name(counter, e.bill_id, e.yes, copy)
+        case NameSkipped():
+            return await engine.skip_name(counter, e.bill_id, copy)
     return []
 
 

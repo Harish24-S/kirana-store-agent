@@ -23,6 +23,7 @@
 .who strong { font-size: 24px; font-weight: 660; line-height: 1.05; }
 .who .usual { margin-top: auto; display: flex; gap: 6px; font-size: 17px; line-height: 1.15; color: var(--muted); }
 .who .usual .pack { width: 36px; height: 36px; }
+.who .everybody { background: var(--brinjal); }
 
 @media (max-height: 800px) and (min-width: 901px) {
   .welcome { padding: 110px 40px 26px; gap: 8px; }

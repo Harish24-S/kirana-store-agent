@@ -122,3 +122,34 @@ describe("the page itself", () => {
     expect(reducer(confirmed, { page: "shop_reset" }).callCount).toBe(0);
   });
 });
+
+describe("a new customer's name", () => {
+  const { newcomer } = recorded;
+  const nobody = data.customers.at(-1)!;
+  const opened = reducer(reducer(reducer(initial, { page: "loaded", data }), { page: "opening", customer: nobody }), { page: "opened", session: "s2" });
+  const asked = play(opened, [...batch(newcomer.order, "n1"), ...batch(newcomer.confirm, "n2")]);
+  const checked = play(asked, batch(newcomer.check, "n3"));
+  const saved = play(checked, batch(newcomer.saved, "n4"));
+  const step = (payload: object) => ({ command: "name_step", payload }) as ScreenAction;
+
+  it("is asked under the confirmed order, filled in, and saved as the customer", () => {
+    expect([asked.naming!.state, asked.naming!.name]).toEqual(["ask", ""]);
+    expect([checked.naming!.state, checked.naming!.name]).toEqual(["check", "Suresh"]);
+    expect([saved.naming, saved.customer!.name, saved.done!.bill.bill_id]).toEqual([null, "Suresh", asked.done!.bill.bill_id]);
+  });
+
+  it("twice changes nothing", () => {
+    for (const s of [checked, saved]) {
+      const last = newcomer[s === saved ? "saved" : "check"].actions.find((a) => a.command === "name_step") as ScreenAction;
+      expect(reducer(s, last)).toBe(s);
+    }
+  });
+
+  it("goes with No thanks, with a new bill and with the next customer, and an old bill's question is not shown", () => {
+    const old = { state: "ask", bill_id: 1, name: "", customer: null };
+    expect(reducer(checked, step({ ...old, state: "closed" })).naming).toBeNull();
+    expect(reducer(checked, { command: "bill_updated", payload: { bill: { ...bill, bill_id: 999 } } }).naming).toBeNull();
+    expect(reducer(checked, { page: "pick_customer" }).naming).toBeNull();
+    expect(reducer(opened, step(old)).naming).toBeNull();
+  });
+});

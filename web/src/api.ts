@@ -1,3 +1,4 @@
+import { device } from "./device";
 import type { Bootstrap, Lang, ScreenAction } from "./state/types";
 
 export const TURN_TIMEOUT = 30_000;
@@ -38,8 +39,8 @@ interface Answer {
 
 export const api = {
   awake: () => call<{ ok: boolean; voice: string }>("/healthz", undefined, {}, 2500),
-  bootstrap: () => call<Bootstrap>("/api/bootstrap"),
-  session: (customer_id: number, lang: Lang) => call<Answer & { session_id: string }>("/api/session", { customer_id, lang }),
+  bootstrap: () => call<Bootstrap>("/api/bootstrap", undefined, { "X-Device": device() }),
+  session: (customer_id: number, lang: Lang) => call<Answer & { session_id: string }>("/api/session", { customer_id, lang }, { "X-Device": device() }),
   turn: (session_id: string, text: string) => call<Answer>("/api/turn", { session_id, text }),
   tap: (session_id: string, event: string, payload: object) => call<Answer>("/api/tap", { session_id, event, payload }),
   voice: (session_id: string, lang: Lang) => call<unknown>("/api/voice/start", { session_id, lang }),

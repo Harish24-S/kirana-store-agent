@@ -18,6 +18,13 @@ const hi = {
   changed: (total: string) => `Bill badal gaya. Kul ${total}.`,
   cancelled: "Bill cancel ho gaya. Aur kuch chahiye?",
   noisy: "Bahut shor hai? Button daba kar boliye",
+  name: {
+    ask: () => "Naam bata dijiye, agli baar yaad rakhoongi",
+    check: (name: string) => `${name} ji, sahi hai?`,
+    known: (name: string) => `Ek ${name} pehle aa chuke hain. Aap wahi hain?`,
+    full: () => "Poora naam bataiye",
+    type: () => "Naam yahan likh dijiye",
+  },
 };
 const en: typeof hi = {
   headline: ["Say it, and the", "bill is made"],
@@ -33,6 +40,13 @@ const en: typeof hi = {
   changed: (total: string) => `The bill changed. Total ${total}.`,
   cancelled: "The bill is cancelled. Anything else?",
   noisy: "Too noisy? Hold the button while you talk",
+  name: {
+    ask: () => "Tell me your name and I'll remember you next time",
+    check: (name: string) => `${name}, is that right?`,
+    known: (name: string) => `We know one ${name} already. Is that you?`,
+    full: () => "Please tell me your full name",
+    type: () => "Please type your name here",
+  },
 };
 export const words = (lang: Lang) => (lang === "en" ? en : hi);
 
@@ -59,5 +73,9 @@ export const AGENT = "Ananya";
 
 export const rupees = (n: number) =>
   `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-export const firstName = (name: string) => name.split(" ")[0];
+/** "S. Kumar" has no first name to call, so that is said whole, as she does. */
+export const firstName = (name: string) => {
+  const first = name.split(" ")[0];
+  return first.includes(".") || first.length < 2 ? name : first;
+};
 export const today = () => new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });

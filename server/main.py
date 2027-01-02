@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 for folder in (ROOT, ROOT / "scripts"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
-from agent.engine import CounterSession, Show, StoreEngine  # noqa: E402
+from agent.engine import CounterSession, Show, StoreEngine, device_id, seen_by  # noqa: E402
 from agent.phrases import Say, compose, short_name  # noqa: E402
 from common.db import get_conn, init_schema  # noqa: E402  (loads .env)
 from seed import seed  # noqa: E402
@@ -224,6 +224,11 @@ class VoiceStart(BaseModel):
     lang: Literal["hi", "en"] | None = None  # the language she listens in first; None = the one the session is in
 
 
+def device_of(request: Request) -> str:
+    """The browser, from the random token the page keeps (header X-Device); "" if it sends none."""
+    return device_id(request.headers.get("x-device"))
+
+
 def action(command: str, **payload) -> dict:
     return {"command": command, "payload": payload}
 
@@ -299,10 +304,10 @@ def create_app(parser=None) -> FastAPI:
         return {"ok": True, "voice": app.state.voice.status}
 
     @app.get("/api/bootstrap", dependencies=[limit("bootstrap")])
-    async def bootstrap():
+    async def bootstrap(request: Request):
         engine: StoreEngine = app.state.engine
         async with engine.working():
-            customers, catalog = await asyncio.gather(engine.call("customer_memory", "list_customers", {}),
+            customers, catalog = await asyncio.gather(engine.call("customer_memory", "list_customers", {"seen_by": seen_by(device_of(request))}),
                                                       engine.call("inventory", "list_catalog", {}))
         if "error" in customers or "error" in catalog:
             raise ApiError("unavailable")
@@ -316,15 +321,16 @@ def create_app(parser=None) -> FastAPI:
         }
 
     @app.post("/api/session", dependencies=[limit("session")])
-    async def new_session(body: NewSession):
+    async def new_session(body: NewSession, request: Request):
         engine: StoreEngine = app.state.engine
+        device = device_of(request)
         async with engine.working():
-            known = await engine.call("customer_memory", "get_customer", {"customer_id": body.customer_id})
+            known = await engine.call("customer_memory", "get_customer", {"customer_id": body.customer_id, "seen_by": seen_by(device)})
         if "error" in known:
             raise ApiError("unavailable")
         if not known["found"]:
             raise ApiError("unknown_customer")
-        s = await engine.open_session(body.customer_id, body.lang)
+        s = await engine.open_session(body.customer_id, body.lang, device)
         hello = await engine.greeting(s)
         return {"session_id": s.id, "say": spoken(hello), "actions": [as_actions(hello)]}
 

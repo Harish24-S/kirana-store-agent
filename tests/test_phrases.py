@@ -15,7 +15,7 @@ MOTHER = {"name": "Mother Dairy Toned Milk 500ml", "spoken_hi": "मदर ड�
 VALUES = {"a": P(AMUL), "b": P(MOTHER), "n": N(5), "size": N(500, "ml"), "total": Rs(1285), "price": Rs(27),
           "w": ph.Wali({"category": "noodles"}), "items": ph.Names([AMUL, MOTHER]), "called": ph.Names([AMUL, MOTHER], called=True), "one": ph.Called(MOTHER),
           "many": ph.Words([Heard("pepsi", "पेप्सी"), Heard("shampoo", "शैंपू")]), "kinds": ph.Kinds(["milk", "bread", "biscuit"]),
-          "name": Name({"name": "Rohan Sharma", "spoken_hi": "रोहन"})}
+          "name": Name({"name": "Rohan Sharma", "spoken_hi": "रोहन"}), "last": ph.Names([MOTHER, AMUL], called=True)}
 
 
 def values_for(template):

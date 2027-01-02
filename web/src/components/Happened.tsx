@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { labelOf, shortName } from "../goods";
 import type { Shop } from "../state/useShop";
 import { firstName } from "../words";
+import { NameField } from "./NameField";
 import { Pack } from "./Pack";
 import "./Happened.css";
 
@@ -10,7 +11,7 @@ const FEW = 5; // left on the shelf
 
 /** After a confirmed order: what she did behind the counter. */
 export function Happened({ shop }: { shop: Shop }) {
-  const { done, customer, products } = shop.state;
+  const { done, customer, products, naming } = shop.state;
   if (!done) return null;
   const messages = done.reorders.length;
   const low = new Set(done.low.map((s) => s.product_id));
@@ -20,6 +21,7 @@ export function Happened({ shop }: { shop: Shop }) {
         <h2>What just happened</h2>
         <p><Check size={20} strokeWidth={3} aria-hidden />{customer?.id ? `Saved to ${firstName(customer.name)}'s history` : "Saved as a new customer's order"}</p>
       </div>
+      {naming && <NameField shop={shop} step={naming} />}
       <div className="results">
         <div className="stock">
           <h3>Stock updated</h3>

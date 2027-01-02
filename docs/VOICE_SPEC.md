@@ -26,6 +26,7 @@ bill_updated {bill|null}
 item_focus {product_id, state: found|added|removed|out_of_stock}
 item_swapped {from_id, from_name, to_id, to_name}
 order_confirmed {bill, stock[], low[], reorders[]}
+name_step {state: ask|check|known|full|type|saved|closed, bill_id, name, customer: {id, name}|null} (a new customer's name, after order_confirmed; customer only when saved; bill_id 0 = saved before anything was confirmed)
 view_changed {view: counter|store}
 store_card {kind, title, rows[]}
 caption {who: agent|customer, text}
@@ -36,8 +37,12 @@ Each action must be safe to apply twice.
 
 PAGE EVENTS (page -> brain)
 qty_set {bill_id, product_id, qty} (a product that is not on the bill is added; bill_id 0 = the open bill or a new one), item_removed {bill_id, product_id}, bill_cancelled {bill_id}
+name_set {bill_id, name} (Save), name_known {bill_id, yes} (the answer to "Aap wahi hain?"), name_skipped {bill_id} (No thanks)
 typed {text} (only in a call, right before sendText with the same text: a typed sentence is never taken for chatter, and a typed "haan" may confirm)
 Confirm is NOT an event. The Confirm button sends the text "haan, confirm kar do" as a user turn, because a brain may only speak in reply to a turn.
+
+A NEW CUSTOMER'S NAME
+Asked once, after the order is confirmed, never before it and never with a phone number. A name is never a product. Said before or during the order it is kept, and checked after confirming. Names that speech heard are checked ("Suresh ji, sahi hai?"); wrong twice = type it. A known name: "Aap wahi hain?". Saved with customer_memory.create_customer and assign_bill, both safe to repeat. Env NEW_CUSTOMERS: shared | private (docs/DEPLOY.md).
 
 DEMO THAT MUST NEVER BREAK
 Customer Rohan Sharma says: "Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha" -> Maggi x2, Amul is out of stock so Mother Dairy x1 (shown and spoken as a swap), Good Day Cashew x1 tagged last_time, total Rs 85. Then "haan, kar do" -> confirmed, Maggi stock 3, purchase saved, reorder drafts for Gupta Distributors and Sharma Dairy.
