@@ -89,6 +89,7 @@ export async function confirmedNew(page: Page, change: Partial<Mock> = {}) {
   await page.goto("/");
   await page.getByRole("button", { name: "New customer" }).click();
   await say(page, newcomer.order.actions[0].payload.text!);
+  if (page.viewportSize()!.width <= 900) await page.getByRole("button", { name: /^Bill dekhein/ }).click(); // on a phone the open menu covers the bill
   await page.getByRole("button", { name: /^Confirm/ }).click();
   await page.getByText("What just happened").waitFor();
   return mock;
