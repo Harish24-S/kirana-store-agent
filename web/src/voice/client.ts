@@ -1,7 +1,11 @@
-// The only file that knows the two voice packages. It loads on its own, after the page. Everything else talks to VoiceClient.
+// The only file that knows the voice packages and the avatar. It loads on its own, after the page. Everything else talks to VoiceClient.
 import { PipecatClient, RTVIEvent } from "@pipecat-ai/client-js";
+import { createAvatar, type PreloadedAvatar, preloadAvatar, unloadAvatar } from "@voqalize/avatar";
 import { type CaptureHealth, createVoqalizeTransport, VoqalizeMediaManager } from "@voqalize/client-transport";
 import type { Events, MicTrouble, VoiceClient } from "./call";
+
+/** The character made for the voice aurivox-1/ananya (suggestedVoices in listCharacters()). */
+const CHARACTER = "ananya";
 
 function troubleOf(mic: CaptureHealth): MicTrouble | null {
   if (mic.state !== "failed" && mic.state !== "degraded") return null;
@@ -23,6 +27,7 @@ export function makeClient(on: Events): VoiceClient {
   speaker.autoplay = true;
   media.bindOutputElement(speaker);
   let byServer = false;
+  let built: PreloadedAvatar | null = null;
 
   client.on(RTVIEvent.UICommand, ({ command, payload }) => on.command(command, payload));
   client.on(RTVIEvent.UserStartedSpeaking, () => on.customerStarted());
@@ -97,5 +102,17 @@ export function makeClient(on: Events): VoiceClient {
     },
     micId: () => (client.selectedMic as Partial<MediaDeviceInfo>).deviceId ?? "",
     useMic: (id) => client.updateMic(id),
+    buildFace() {
+      built = preloadAvatar(CHARACTER);
+      built.ready.catch(() => {}); // no face, and the call goes on without one
+    },
+    dropFace() {
+      if (built) unloadAvatar(built); // does nothing once a call has taken it
+      built = null;
+    },
+    showFace(mount, still) {
+      const face = createAvatar({ mount, client, character: CHARACTER, ...(still && { motionGain: 0, gestureGain: 0 }) });
+      return () => face.destroy();
+    },
   };
 }

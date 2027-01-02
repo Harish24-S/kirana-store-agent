@@ -133,6 +133,25 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await settled(page);
     await page.waitForTimeout(400);
   },
+  "vb-face": async (page) => { // a drawing in her place: the real one comes from Voqalize's server
+    await mockVoice(page, { face: "drawn" });
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "agentStarted");
+    await hum(page, "agent", 0.5);
+    if (page.viewportSize()!.width > 900) await page.locator(".with-face").waitFor();
+    await settled(page);
+    await page.waitForTimeout(400);
+  },
+  "vc-face-confirmed": async (page) => {
+    await mockVoice(page, { face: "drawn" });
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "agentStarted");
+    await plays(page, recorded.confirm);
+    await settled(page);
+    await page.waitForTimeout(400);
+  },
   "v4-interrupted": async (page) => {
     await mockVoice(page);
     await callStarts(page);

@@ -44,7 +44,7 @@ export function App() {
         <main className={state.done ? `counter is-done${state.naming ? " is-naming" : ""}` : state.bill ? "counter has-bill" : "counter"}>
           <div className="counter-left">
             <div className="stage">
-              <Talk shop={shop} mic={mic} />
+              <Talk shop={shop} mic={mic} voice={voice} />
               <Composer shop={shop} mic={mic} voice={voice} onMic={voice.onMic} />
             </div>
             {state.done ? <Happened shop={shop} /> : <Shelf shop={shop} />}

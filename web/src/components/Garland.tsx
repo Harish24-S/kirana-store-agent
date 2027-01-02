@@ -7,6 +7,7 @@ import "./Garland.css";
 const STEP = 34; // pixels between two strings
 const BEAD = 15; // pixels between two flowers on a string
 const LONGEST = 11; // flowers
+const BROW = 0.34; // how far down her eyebrows are
 const LEAF = 30; // the leaf at the end, and a little air
 const flower = Array.from({ length: 9 }, (_, i) => {
   const a = (i / 9) * Math.PI * 2;
@@ -34,12 +35,18 @@ export function Garland({ mic, drape = 1.1 }: { mic: Mic; drape?: number }) {
   useEffect(() => {
     const words = box.current!.parentElement!.querySelector(".lines");
     let most = LONGEST; // flowers that fit above the words
+    let free = LONGEST; // and above her eyes, if her face is there
+    let side = Infinity; // where her face begins
     const measure = () => {
       const first = words?.firstElementChild;
       most = first ? Math.min(LONGEST, Math.max(1, (first.getBoundingClientRect().top - box.current!.getBoundingClientRect().top - LEAF) / BEAD)) : LONGEST;
+      const face = box.current!.parentElement!.querySelector(".with-face > .face")?.getBoundingClientRect();
+      const own = box.current!.getBoundingClientRect();
+      side = face ? face.left - own.left : Infinity;
+      free = face ? Math.min(LONGEST, Math.max(1, (face.top + face.height * BROW - own.top - LEAF) / BEAD)) : LONGEST;
     };
     const hang = (i: number, more: number) => {
-      const shown = Math.min(atRest(i / Math.max(count - 1, 1), i, drape) + more, most);
+      const shown = Math.min(atRest(i / Math.max(count - 1, 1), i, drape) + more, (i + 0.5) * STEP > side ? free : most);
       const g = strings.current[i];
       if (g) g.style.transform = `translate(${(i + 0.5) * STEP}px, ${(shown - LONGEST) * BEAD}px)`;
     };

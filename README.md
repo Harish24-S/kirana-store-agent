@@ -111,6 +111,17 @@ One tap on a customer starts the call, and the agent greets. After that the cust
 - The microphone button mutes and unmutes. "End call", "Next customer" or 60 seconds of silence end the call.
 - In a loud shop the page offers hold to talk: the microphone is open only while the button or the space bar is held. The gear menu can make that the normal way on this device. It also has the choice of microphone and two quiet sounds.
 - Tapping products and typing work during a call too.
+- On a computer her animated face stands on the right of the talk panel during a call, and her lips follow her voice. It is [`@voqalize/avatar`](https://docs.voqalize.com/build/avatar), drawn in the browser (WebGL 2) from files on `cdn.voqalize.com`, and it costs no extra credits. "Show Ananya" in the gear menu turns it off. If it cannot load, the page looks as it does without it. It is not shown on phones or on the Store page.
+
+What the face costs, measured with real calls on an M1 in Chromium (medians, with / without the face):
+
+| | With | Without |
+|---|---|---|
+| Tap to her first word, page already used (5 calls each) | 1.02 s | 1.02 s |
+| Tap to her first word, browser just started (6 calls each) | 1.62 s | 1.50 s |
+| Frames per second of the page in a whole order (2 calls each) | 58.6 | 59.7 |
+
+The face itself is drawn 30 times a second. The page stops once for 0.13 to 0.15 s when it appears, just after her first word.
 - If the microphone is blocked, the voice line is in use or the call is lost, the order goes on by typing, with the same bill.
 - The speech recogniser listens in the language the call starts in. Changing हिंदी / English during a call starts a new call in that language and keeps the bill.
 
@@ -234,6 +245,7 @@ To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the serve
 | FastAPI, uvicorn | web server | MIT, BSD |
 | React, Vite, TypeScript | the page and its build | MIT, MIT, Apache 2.0 |
 | `@pipecat-ai/client-js`, `@voqalize/client-transport` | the call in the browser | BSD 2-Clause, MIT |
+| `@voqalize/avatar` | her face in a call | MIT; the runtime it loads from Voqalize: [its own terms](https://cdn.voqalize.com/LICENSE) |
 | motion, lucide-react | animation, icons | MIT, ISC |
 | Anek Devanagari (Fontsource) | fonts | SIL OFL 1.1 |
 | Vitest, Playwright | page tests and screenshots | MIT, Apache 2.0 |

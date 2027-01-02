@@ -59,6 +59,7 @@ export const MIC: Record<Mic, string> = {
   off: "Voice is off", ready: "Tap to talk", connecting: "Connecting", listening: "Listening", thinking: "One moment", speaking: "Ananya is speaking", muted: "Mic is off",
 };
 export const HOLD = "Hold to talk";
+export const SHOW_FACE = "Show Ananya";
 export const WEAK = "Weak internet. Try a phone hotspot.";
 export const NOTES: Record<VoiceNote, string> = {
   blocked: "The microphone is blocked. Click the icon left of the web address and allow it, or type here.",

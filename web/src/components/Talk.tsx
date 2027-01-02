@@ -2,20 +2,23 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import type { Mic } from "../state/types";
 import type { Shop } from "../state/useShop";
+import type { Voice } from "../voice/useVoice";
 import { AGENT, firstName, rupees, words } from "../words";
 import { Dialog } from "./Dialog";
+import { Face } from "./Face";
 import { Garland } from "./Garland";
 import "./Talk.css";
 
-/** The latest line of the customer and the latest reply, under the garland. Everything before is behind "See all".
+/** voice: where there is room for her face in a call. The latest line of the customer and the latest reply, under the garland. Everything before is behind "See all".
  *  children: on the store page, the example questions. */
-export function Talk({ shop, mic, children }: { shop: Shop; mic: Mic; children?: ReactNode }) {
+export function Talk({ shop, mic, voice, children }: { shop: Shop; mic: Mic; voice?: Voice; children?: ReactNode }) {
   const { state, retry } = shop;
   const { customer, waiting, problem, bill } = state;
   const store = state.view === "store";
   const done = store ? null : state.done;
   const captions = store ? state.captions.slice(state.since) : state.captions;
   const [all, setAll] = useState(false);
+  const [seen, setSeen] = useState(false); // her face is drawn
   const t = words(state.lang);
 
   const name = customer?.id ? firstName(customer.name) : "Customer";
@@ -27,7 +30,8 @@ export function Talk({ shop, mic, children }: { shop: Shop; mic: Mic; children?:
   const script = state.lang === "hi" ? "hi-Latn" : "en";
 
   return (
-    <section className={done ? "talk done" : "talk"} aria-label="Conversation">
+    <section className={`talk${done ? " done" : ""}${seen ? " with-face" : ""}`} aria-label="Conversation">
+      {voice?.face && <Face show={voice.showFace} drawn={setSeen} />}
       <Garland mic={mic} />
       {done && <Petals key={done.bill.bill_id} />}
       <div className="lines">

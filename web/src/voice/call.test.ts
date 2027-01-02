@@ -22,6 +22,7 @@ function counter() {
     sendText: vi.fn((t: string) => void log.push(`text ${t}`)),
     sendEvent: vi.fn((n: string, p: object) => void log.push(`${n} ${JSON.stringify(p)}`)),
     mics: vi.fn(async () => []), micId: () => "", useMic: vi.fn(),
+    buildFace() {}, dropFace() {}, showFace: () => () => {},
   } satisfies VoiceClient;
   const source: VoiceClientSource = async () => (source.now = fake);
   const start = vi.fn(async (_s: string, _l: Lang): Promise<unknown> => ({}));

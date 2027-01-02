@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Shop } from "../state/useShop";
 import type { Lang } from "../state/types";
 import type { Voice } from "../voice/useVoice";
-import { HOLD, SHOP } from "../words";
+import { HOLD, SHOP, SHOW_FACE } from "../words";
 import { Microphones } from "./Microphones";
 import { ResetDialog } from "./ResetDialog";
 import "./TopBar.css";
@@ -63,6 +63,7 @@ export function TopBar({ shop, voice }: { shop: Shop; voice: Voice }) {
               <>
                 <Switch on={voice.prefs.holdToTalk} set={(holdToTalk) => voice.change({ holdToTalk })}>{HOLD}</Switch>
                 <Switch on={voice.prefs.sounds} set={(sounds) => voice.change({ sounds })}>Sounds</Switch>
+                {voice.room && <Switch on={voice.prefs.face} set={(face) => voice.change({ face })}>{SHOW_FACE}</Switch>}
                 {state.voice.on && state.mic !== "connecting" && <Microphones voice={voice} />}
               </>
             )}

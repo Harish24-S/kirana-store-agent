@@ -6,7 +6,7 @@ const STUB = `export function makeClient(on) {
   const sent = [];
   let meter = 0;
   window.call = {
-    on, sent, blocked: false, refuse: null,
+    on, sent, faces: [], blocked: false, refuse: null,
     hum(who, peak) { clearInterval(meter); meter = setInterval(() => on[who + "Level"](peak), 50); },
   };
   return {
@@ -19,11 +19,26 @@ const STUB = `export function makeClient(on) {
     async mics() { return [{ id: "a", label: "MacBook Pro Microphone" }, { id: "b", label: "USB Headset" }]; },
     micId() { return "a"; },
     useMic(id) { sent.push(["useMic", id]); },
+    buildFace() { window.call.faces.push("build"); },
+    dropFace() { window.call.faces.push("drop"); },
+    showFace(mount) {
+      window.call.faces.push("show");
+      const how = window.drawsFace;
+      if (how) mount.innerHTML = '<canvas width="520" height="600" style="display:block;width:100%;height:100%"></canvas>' + (how === "tile" ? "<div>Avatar isn't supported on this device</div>" : "");
+      const c = mount.querySelector("canvas")?.getContext("2d");
+      if (c) { // about where the real one has her hair, face and shoulders
+        c.fillStyle = "#15101a"; c.beginPath(); c.ellipse(260, 330, 190, 290, 0, 0, 7); c.fill();
+        c.fillStyle = "#e6e6e6"; c.beginPath(); c.ellipse(260, 640, 262, 130, 0, 0, 7); c.fill();
+        c.fillStyle = "#c68f6c"; c.beginPath(); c.ellipse(260, 290, 122, 170, 0, 0, 7); c.fill();
+      }
+      return () => { window.call.faces.push("gone"); mount.innerHTML = ""; };
+    },
   };
 }`;
 
-/** The shop with a voice. */
-export async function mockVoice(page: Page, change: Partial<Mock> = {}) {
+/** The shop with a voice. face: what the avatar draws. "tile": its message that this device cannot. Nothing by default, as when it cannot load. */
+export async function mockVoice(page: Page, { face, ...change }: Partial<Mock> & { face?: "drawn" | "tile" } = {}) {
+  await page.addInitScript((how) => { (window as any).drawsFace = how; }, face);
   const mock = await mockApi(page, { voice: true, ...change });
   await page.route(/assets\/client-.*\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: STUB }));
   return mock;

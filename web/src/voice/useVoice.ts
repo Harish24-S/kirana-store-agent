@@ -9,6 +9,8 @@ import { stamp, tick } from "./sounds";
 
 const HIDDEN = 60_000; // a call in a tab nobody sees ends after this
 const ASK_AGAIN = 4000;
+const NO_GREETING = 1500; // in a call this long and she has not said a word
+const ROOM = matchMedia("(min-width: 901px)"); // a phone has no place for her face
 
 export function useVoice(shop: Shop) {
   const { state, dispatch, link, posting } = shop;
@@ -16,6 +18,12 @@ export function useVoice(shop: Shop) {
   now.current = state;
   const [prefs, setPrefs] = useState(settings.load);
   const [available, setAvailable] = useState(false);
+  const [room, setRoom] = useState(ROOM.matches);
+  useEffect(() => {
+    const see = () => setRoom(ROOM.matches);
+    ROOM.addEventListener("change", see);
+    return () => ROOM.removeEventListener("change", see);
+  }, []);
 
   const call = useMemo(() => {
     let loading: Promise<void> | null = null;
@@ -30,7 +38,7 @@ export function useVoice(shop: Shop) {
       lang: () => now.current.lang,
       posting: () => posting.current > 0,
     });
-    return Object.assign(c, { load: () => source().then(() => {}, () => {}) });
+    return Object.assign(c, { source, load: () => source().then(() => {}, () => {}) });
   }, [dispatch, posting]);
 
   // Is there a voice at all? The server may still be connecting it
@@ -57,6 +65,38 @@ export function useVoice(shop: Shop) {
     call.show();
     return () => { link.current = null; };
   }, [available, call, dispatch, link]);
+
+  // Her face is built on the first screen, where nothing else happens, and a call takes it from there
+  const build = available && room && prefs.face && state.view === "counter" && !state.customer;
+  useEffect(() => {
+    if (build) void call.source().then((c) => now.current.customer || c.buildFace(), () => {});
+  }, [build, call]);
+  useEffect(() => {
+    if (!room || !prefs.face) call.source.now?.dropFace();
+  }, [room, prefs.face, call]);
+
+  // Drawing her for the first time holds up the page for 0.2 to 0.4 s. While the call connects that made her first word
+  // about 0.6 s later, so she appears when she has begun to speak.
+  const calling = state.voice.on;
+  const { mic } = state;
+  const [met, setMet] = useState(false);
+  useEffect(() => {
+    if (!calling) return setMet(false);
+    if (met || mic === "connecting" || mic === "off") return;
+    if (mic === "speaking") return setMet(true);
+    const timer = setTimeout(() => setMet(true), NO_GREETING);
+    return () => clearTimeout(timer);
+  }, [calling, met, mic]);
+
+  const showFace = useCallback((mount: HTMLElement) => {
+    let over = false;
+    let away = () => {};
+    void call.source().then((c) => { if (!over) away = c.showFace(mount, matchMedia("(prefers-reduced-motion: reduce)").matches); }, () => {});
+    return () => {
+      over = true;
+      away();
+    };
+  }, [call]);
 
   const choose = useCallback((customer: Customer) => {
     if (now.current.waiting) return;
@@ -141,6 +181,11 @@ export function useVoice(shop: Shop) {
     choose,
     prefs,
     change,
+    /** There is room for her face here. */
+    room,
+    /** She is to be seen now: in a call, unless it is turned off. */
+    face: room && prefs.face && calling && met,
+    showFace,
     /** The microphone button: starts a call if there is none, then it only mutes. */
     onMic: () => {
       if (call.on) call.toggleMute();

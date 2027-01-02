@@ -1,5 +1,5 @@
 // A call, as the page sees it. The voice package is a stub (voice.ts): no microphone, no Voqalize.
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { DEMO, recorded, say } from "./mock";
 import { callStarts, hum, mockVoice, plays, sent, tell } from "./voice";
 
@@ -180,4 +180,125 @@ test("the microphone on the store page starts a call before anybody chose a cust
   await page.getByRole("button", { name: "Tap to talk" }).click();
   await expect(page.getByRole("button", { name: "End call" })).toBeVisible();
   expect(mock.seen.find((s) => s.path === "/api/session")!.body.customer_id).toBe(0);
+});
+
+const faces = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).call.faces);
+const LONG = "Shukriya, order pakka ho gaya. Ek Suresh pehle aa chuke hain. Aap wahi hain?";
+
+for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768]]) {
+  test(`her face at ${width}x${height}: on the right, on the bottom edge, and her words keep 60%`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockVoice(page, { face: "drawn" });
+    await callStarts(page);
+    await plays(page);
+    await tell(page, "agentStarted");
+    await hum(page, "agent", 1);
+    await expect(page.locator(".talk.with-face .face canvas")).toBeVisible();
+    for (const text of [null, LONG]) {
+      if (text) await tell(page, "command", "caption", { who: "agent", text });
+      await expect(page.locator(".talk .reply")).toHaveCount(1);
+      const at = await page.evaluate(() => {
+        const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+        const lines = document.querySelector(".talk .lines")!;
+        const css = getComputedStyle(lines);
+        return { talk: box(".talk"), face: box(".face"), lines: box(".talk .lines"), words: lines.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) };
+      });
+      expect(at.words / at.talk.width).toBeGreaterThanOrEqual(0.599);
+      expect(at.lines.right).toBeLessThanOrEqual(at.face.left + 1);
+      expect([at.face.right, at.face.bottom]).toEqual([at.talk.right, at.talk.bottom]);
+      expect(at.lines.top).toBeGreaterThanOrEqual(at.talk.top - 1); // nothing is cut off at the top
+      if (width > 1200) expect(at.face.width).toBeGreaterThanOrEqual(250);
+    }
+    // The garland hangs in front of her, and never over her eyes
+    expect(await page.evaluate(() => {
+      const face = document.querySelector(".face")!;
+      return !!(face.compareDocumentPosition(document.querySelector(".talk .garland")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })).toBe(true);
+    await page.waitForTimeout(600);
+    const low = await page.evaluate(() => {
+      const face = document.querySelector(".face")!.getBoundingClientRect();
+      const ends = [...document.querySelectorAll(".talk .garland > g")].map((g) => g.getBoundingClientRect()).filter((r) => r.left > face.left);
+      return { strings: ends.length, down: (Math.max(...ends.map((r) => r.bottom)) - face.top) / face.height };
+    });
+    expect(low.strings).toBeGreaterThan(2);
+    expect(low.down).toBeLessThan(0.43);
+  });
+}
+
+test("her face is built on the first screen, shown in the call and gone after it", async ({ page }) => {
+  await mockVoice(page, { face: "drawn" });
+  await page.goto("/");
+  await page.waitForFunction(() => "call" in window);
+  await expect.poll(() => faces(page)).toEqual(["build"]);
+  await expect(page.locator(".face")).toHaveCount(0);
+  await page.getByRole("button", { name: "Rohan Sharma" }).click();
+  await page.locator(".mic.listening").waitFor();
+  expect(await faces(page)).toEqual(["build"]); // not while the call connects: it would make her first word late
+  await tell(page, "agentStarted");
+  await expect(page.locator(".with-face .face canvas")).toBeVisible();
+  await tell(page, "agentStopped");
+  await page.getByRole("button", { name: "English" }).first().click(); // a new call, the same face
+  await expect(page.locator(status)).toHaveText("Listening");
+  expect(await faces(page)).toEqual(["build", "show"]);
+  await page.getByRole("button", { name: "End call" }).click();
+  await expect(page.locator(".face")).toHaveCount(0);
+  await expect(page.locator(".with-face")).toHaveCount(0);
+  expect(await faces(page)).toEqual(["build", "show", "gone"]);
+});
+
+test("without a face the panel is exactly as it was", async ({ page }) => {
+  const look = async (face?: "tile") => {
+    await mockVoice(page, { face });
+    await callStarts(page);
+    await plays(page);
+    await expect(page.locator(".reply")).toContainText("Amul Taaza Milk khatam");
+    await expect.poll(() => faces(page)).toContain("show"); // it was tried
+    await page.waitForTimeout(400);
+    expect(await page.locator(".with-face").count()).toBe(0);
+    return page.evaluate(() => [".talk .lines", ".talk .reply", ".composer"].map((s) => {
+      const e = document.querySelector(s)!;
+      const r = e.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height, getComputedStyle(e).fontSize];
+    }));
+  };
+  const tile = await look("tile");
+  await expect(page.locator(".face")).toHaveCSS("opacity", "0");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("switch", { name: "Show Ananya" }).click();
+  await expect(page.locator(".face")).toHaveCount(0);
+  expect(await page.evaluate(() => [".talk .lines", ".talk .reply", ".composer"].map((s) => {
+    const e = document.querySelector(s)!;
+    const r = e.getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height, getComputedStyle(e).fontSize];
+  }))).toEqual(tile);
+});
+
+test("Show Ananya turns her off and on in a call, and is remembered", async ({ page }) => {
+  await mockVoice(page, { face: "drawn" });
+  await callStarts(page);
+  await expect(page.locator(".with-face")).toHaveCount(1);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const knob = page.getByRole("switch", { name: "Show Ananya" });
+  await knob.click();
+  await expect(page.locator(".face")).toHaveCount(0);
+  await knob.click();
+  await expect(page.locator(".with-face")).toHaveCount(1);
+  await knob.click();
+  await expect(page.locator(status)).toHaveText("Listening"); // the call did not notice
+  await page.reload();
+  await page.waitForFunction(() => "call" in window);
+  await page.getByRole("button", { name: "Priya Iyer" }).click();
+  await expect(page.locator(status)).toHaveText("Listening");
+  expect((await faces(page)).filter((f) => f !== "drop")).toEqual([]);
+});
+
+test("no face on a phone, and nothing is fetched for one", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockVoice(page, { face: "drawn" });
+  await callStarts(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("switch", { name: "Sounds" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Show Ananya" })).toHaveCount(0);
+  expect((await faces(page)).filter((f) => f !== "drop")).toEqual([]);
+  await expect(page.locator(".face")).toHaveCount(0);
 });

@@ -3,8 +3,9 @@ const KEY = "kirana-voice";
 export interface Settings {
   holdToTalk: boolean;
   sounds: boolean;
+  face: boolean;
 }
-const usual: Settings = { holdToTalk: false, sounds: true };
+const usual: Settings = { holdToTalk: false, sounds: true, face: true };
 
 export function load(): Settings {
   try {

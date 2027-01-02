@@ -32,6 +32,11 @@ export interface VoiceClient {
   mics(): Promise<{ id: string; label: string }[]>;
   micId(): string;
   useMic(id: string): void;
+  /** Builds her face before the call, out of sight. dropFace: nobody came. */
+  buildFace(): void;
+  dropFace(): void;
+  /** Draws her into the element and moves her lips with the call. Returns what takes her away. still: only the lips move. */
+  showFace(mount: HTMLElement, still: boolean): () => void;
 }
 interface Shop {
   dispatch(e: ScreenAction | PageEvent): void;
