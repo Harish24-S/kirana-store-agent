@@ -20,7 +20,7 @@ RUN python -m compileall -q agent common scripts server servers voice \
 USER shop
 # Everything that is not a secret. The host sets PORT; keys are set in the host's own settings.
 ENV HOST=0.0.0.0 PORT=8000 TZ=Asia/Kolkata DB_PATH=/app/data/kirana.db PYTHONUNBUFFERED=1 \
-    RESET_ON_START=1 BEHIND_PROXY=1 NEW_CUSTOMERS=private PARSER_MODE=auto \
+    RESET_ON_START=1 BEHIND_PROXY=1 NEW_CUSTOMERS=private PARSER_MODE=rules \
     STT_MODEL=audira VOICE_ID=aurivox-1/ananya \
     OPENAI_BASE_URL=https://api.groq.com/openai/v1 \
     PARSER_MODELS=openai/gpt-oss-20b,qwen/qwen3.8-27b,openai/gpt-oss-120b \

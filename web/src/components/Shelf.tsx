@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { LayoutGrid, Plus, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { GROUPS, lookOf, shelfOrder } from "../goods";
@@ -7,15 +7,18 @@ import type { Shop } from "../state/useShop";
 import { rupees, words } from "../words";
 import { Pack } from "./Pack";
 import "./Shelf.css";
+import "./Menu.css";
 
-/** Everything the shop sells. A tap adds it. What she fetches for the customer comes to the front. */
+/** What the shop sells, in one or two rows. A tap adds it. What she fetches for the customer comes to the front.
+ *  Open (state.menu): the whole menu by category, for somebody who came without a list. */
 export function Shelf({ shop }: { shop: Shop }) {
   const { state, add } = shop;
   const [group, setGroup] = useState("All");
   const row = useRef<HTMLUListElement>(null);
   const fetched = state.focus.filter((f) => f.state !== "removed").map((f) => f.product_id);
   const key = fetched.join();
-  const shown = fetched.length ? "All" : group;
+  const menu = state.menu;
+  const shown = fetched.length && !menu ? "All" : group;
   const of = GROUPS.find((g) => g.name === shown)?.of;
   const products = shelfOrder(state.products.filter((p) => !of || of.includes(p.category)), state.customer?.usual_items ?? [], fetched);
 
@@ -23,23 +26,51 @@ export function Shelf({ shop }: { shop: Shop }) {
     row.current?.scrollTo({ left: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [key, group]);
 
+  // She opens it at "biscuit", and what she found there comes into sight
+  useEffect(() => {
+    setGroup((menu?.category && GROUPS.find((g) => g.of.includes(menu.category!))?.name) || "All");
+  }, [menu]);
+  const all = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = all.current;
+    const first = menu && key ? box?.querySelector(`[data-product="${key.split(",")[0]}"]`)?.closest("section") : null;
+    if (!box || !first) return;
+    const top = box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - 6; // its group, with the heading. Only the list may scroll
+    box.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [menu, key, group]);
+
+  const t = words(state.lang);
+  const tile = (p: Product) => (
+    <Tile key={p.id} product={p} soldOut={t.soldOut} focus={state.focus.find((f) => f.product_id === p.id)?.state}
+      qty={state.bill?.lines.find((l) => l.product_id === p.id)?.qty ?? 0} busy={!state.session || !!state.waiting} add={add} />
+  );
   const choose = (name: string) => {
     setGroup(name);
-    if (state.focus.length) shop.dispatch({ page: "put_back" });
+    if (state.focus.length && !menu) shop.dispatch({ page: "put_back" });
   };
   return (
-    <section className="shelf" aria-label="On the shelf">
+    <section className={menu ? "shelf open" : "shelf"} aria-label="On the shelf">
+      <div className="top">
       <div className="groups" role="group" aria-label="Show">
         {["All", ...GROUPS.map((g) => g.name)].map((name) => (
           <button key={name} aria-pressed={name === shown} onClick={() => choose(name)}>{name}</button>
         ))}
       </div>
-      <ul className="goods" ref={row}>
-        {products.map((p) => (
-          <Tile key={p.id} product={p} soldOut={words(state.lang).soldOut} focus={state.focus.find((f) => f.product_id === p.id)?.state}
-            qty={state.bill?.lines.find((l) => l.product_id === p.id)?.qty ?? 0} busy={!state.session || !!state.waiting} add={add} />
-        ))}
-      </ul>
+      <button className="see-all" aria-expanded={!!menu} onClick={() => shop.dispatch({ page: "menu", open: !menu })}>
+        {menu ? <X size={20} strokeWidth={2.6} aria-hidden /> : <LayoutGrid size={19} strokeWidth={2.4} aria-hidden />}
+        {!menu ? t.seeAll(state.products.length) : <><span className={state.bill ? "wide" : undefined}>{t.closeMenu}</span>{state.bill && <span className="narrow">{t.showBill(rupees(state.bill.total))}</span>}</>}
+      </button>
+      </div>
+      {menu ? (
+        <div className="catalog" ref={all} tabIndex={0} role="group" aria-label="Everything in the shop">
+          {GROUPS.filter((g) => shown === "All" || g.name === shown).map((g) => (
+            <section key={g.name}>
+              <h3>{g.name}</h3>
+              <ul>{shelfOrder(state.products.filter((p) => g.of.includes(p.category)), [], []).map(tile)}</ul>
+            </section>
+          ))}
+        </div>
+      ) : <ul className="goods" ref={row}>{products.map(tile)}</ul>}
     </section>
   );
 }

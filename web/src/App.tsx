@@ -41,7 +41,7 @@ export function App() {
       ) : !state.customer ? (
         <Picker shop={shop} choose={voice.choose} />
       ) : (
-        <main className={state.done ? `counter is-done${state.naming ? " is-naming" : ""}` : state.bill ? "counter has-bill" : "counter"}>
+        <main className={state.done ? `counter is-done${state.naming ? " is-naming" : ""}` : `counter${state.bill ? " has-bill" : ""}${state.menu ? " menu-open" : ""}`}>
           <div className="counter-left">
             <div className="stage">
               <Talk shop={shop} mic={mic} voice={voice} />

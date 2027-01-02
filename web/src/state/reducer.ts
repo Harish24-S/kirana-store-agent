@@ -23,6 +23,7 @@ export const initial: State = {
   ready: false,
   serverDown: false,
   online: true,
+  menu: null,
   customer: null,
   session: null,
   waiting: null,
@@ -35,6 +36,7 @@ export const initial: State = {
 
 /** A new customer, or nobody yet. The shop, the language and the strip of calls stay. */
 const cleared = {
+  menu: null,
   bill: null,
   done: null,
   naming: null,
@@ -96,7 +98,7 @@ function applyAction(s: State, a: ScreenAction): State {
     case "order_confirmed": {
       if (same(s.done, a.payload)) return s;
       const products = withStock(s.products, [...a.payload.low, ...a.payload.stock]);
-      return { ...s, done: a.payload, bill: null, products, voice: s.voice.noisy ? { ...s.voice, noisy: false } : s.voice };
+      return { ...s, done: a.payload, bill: null, menu: null, products, voice: s.voice.noisy ? { ...s.voice, noisy: false } : s.voice };
     }
 
     case "name_step": {
@@ -118,6 +120,9 @@ function applyAction(s: State, a: ScreenAction): State {
       // She opens the page to answer (then the question is part of it), or somebody tapped the button
       return { ...s, view, since: a.id ? Math.max(0, s.captions.findLastIndex((c) => c.who === "customer")) : s.captions.length };
     }
+
+    case "menu_opened":
+      return { ...s, menu: { category: a.payload.category } };
 
     case "store_card":
       return s.asked && same(s.asked, { ...a.payload, id: a.id }) ? s : { ...s, asked: { ...a.payload, id: a.id } };
@@ -159,7 +164,7 @@ function applyPage(s: State, e: PageEvent): State {
     case "online":
       return s.online === e.online ? s : { ...s, online: e.online };
     case "opening":
-      return { ...s, ...cleared, voice: quiet(s), customer: e.customer, waiting: "sending" };
+      return { ...s, ...cleared, voice: quiet(s), customer: e.customer, waiting: "sending", menu: e.customer.id ? null : { category: null } }; // somebody new does not know the shop
     case "opened":
       return { ...s, session: e.session, waiting: null };
     case "sending":
@@ -175,6 +180,8 @@ function applyPage(s: State, e: PageEvent): State {
       return { ...s, ...cleared, voice: quiet(s), customer: null };
     case "put_back": // what she fetched goes back to its place on the shelf
       return { ...s, focus: [] };
+    case "menu":
+      return { ...s, menu: e.open ? { category: null } : null };
     case "store":
       return { ...s, store: e.data };
     case "shop_reset":

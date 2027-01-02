@@ -140,6 +140,11 @@ Voice agent for the counter of a small Indian grocery store, built for a Voqaliz
 - `Bars.tsx` is the chart: no numbers on the bars except today's, the rest in the tip (pointer, arrow keys) and a hidden table.
 - The texts of "How is this calculated?" are `HOW` in `words.ts`. Change them together with `common/report.py`.
 
+## The menu
+
+- `state.menu` (`{category}` or null) opens the whole shop in `Shelf` (`Menu.css`): at once for "New customer", by the "Poora saamaan dekhein" button for the others, and by voice with the screen action `menu_opened` ("menu dikhao", "kya kya milta hai" = everything, "biscuit dikhao" = one category). It closes with X, a confirmed order or the next customer. On a phone it takes the place of the bill.
+- `web/src/polish.css` is loaded last and goes over the components' own styles.
+
 ## Call in the page
 
 - `useShop` hands everything typed and tapped to `link.current.take()`. True = the call takes it, false = HTTP as without a call. While the call connects it waits up to 5 s, then goes to HTTP.

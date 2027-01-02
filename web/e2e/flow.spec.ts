@@ -249,3 +249,21 @@ test("the owner's session has ended: Start again, and the next question works", 
   await expect(page.getByText("Maggi sabse zyada biki")).toBeVisible();
   expect(mock.seen.filter((s) => s.path === "/api/session")).toHaveLength(2);
 });
+
+test("the menu: open for somebody new, by button for a regular, and an item from it goes on the bill", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /New customer/ }).click();
+  const menu = page.getByRole("group", { name: "Everything in the shop" });
+  await expect(menu.getByRole("heading")).toHaveText(["Milk & bread", "Noodles & snacks", "Biscuits", "Tea & sugar", "Atta & dal", "Oil", "Soap"]);
+  await expect(menu.getByRole("listitem")).toHaveCount(34);
+  await page.getByRole("button", { name: "Biscuits", exact: true }).click();
+  await expect(menu.getByRole("heading")).toHaveText(["Biscuits"]);
+  await page.getByRole("button", { name: "Band karein" }).click();
+  await expect(menu).toHaveCount(0);
+  await page.getByRole("button", { name: "Change customer" }).click();
+  await page.getByRole("button", { name: /Rohan Sharma/ }).click();
+  await expect(menu).toHaveCount(0);
+  await page.getByRole("button", { name: "Poora saamaan dekhein (34)" }).click();
+  await expect(menu).toBeVisible();
+});

@@ -189,6 +189,9 @@ for _hindi, _roman in zip("डार्क फैंटेसी जिम ज�
 # ---------- "what do you have?" and needs ----------
 
 WHAT_IS_THERE = (  # with these the whole sentence asks what the shop sells
+    "menu mein kya kya hai,menu mein kya hai,menu me kya hai,menu card dikhao,menu dikhao,menu dikha do,menu dikhaiye,menu batao,menu kya hai,menu hai kya,menu hai,menu card,menu,rate list dikhao,rate list dikha do,rate list,poora saamaan dikhao,pura saman dikhao,"
+    "show me the menu,show the menu,show menu,the menu,whats on the menu,what is on the menu,"
+    "मेन्यू में क्या क्या है,मेन्यू में क्या है,मेनू में क्या है,मेन्यू दिखाओ,मेन्यू दिखा दो,मेन्यू दिखाइए,मेन्यू बताओ,मेन्यू क्या है,मेन्यू,मेनू दिखाओ,मेनू दिखा दो,मेनू दिखाइए,मेनू बताओ,मेनू क्या है,मेनू,रेट लिस्ट दिखाओ,रेट लिस्ट,पूरा सामान दिखाओ,"
     "kya kya milta hai,kya kya milega,kya kya milti hai,kya kya hai,kya kya rakhte ho,kya kya rakhte hain,kya kya rakhti ho,kya kya bechte ho,kya kya bechte hain,kya kya saamaan hai,"
     "kya milta hai,kya milega,kya rakhte ho,kya bechte ho,kya bechte hain,kya saamaan hai,kya saman hai,kaun kaun sa saamaan hai,kaun sa saamaan hai,"
     "aapke paas kya hai,aap ke paas kya hai,apke paas kya hai,tumhare paas kya hai,dukaan mein kya hai,dukan mein kya hai,dukaan me kya hai,dukan me kya hai,aur kya hai,aur kya kya hai,"

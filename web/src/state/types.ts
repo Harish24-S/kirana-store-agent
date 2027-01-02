@@ -103,6 +103,7 @@ export type ScreenAction = { id?: string } & (
   | { command: "order_confirmed"; payload: Confirmed }
   | { command: "name_step"; payload: NameStep }
   | { command: "view_changed"; payload: { view: "counter" | "store" } }
+  | { command: "menu_opened"; payload: Menu }
   | { command: "store_card"; payload: StoreCard }
   | { command: "caption"; payload: Caption }
   | { command: "tool_called"; payload: ToolCall }
@@ -195,6 +196,7 @@ export type PageEvent =
   | { page: "failed"; problem: Problem }
   | { page: "pick_customer" }
   | { page: "put_back" }
+  | { page: "menu"; open: boolean }
   | { page: "store"; data: Store }
   | { page: "shop_reset" }
   | { page: "lang"; lang: Lang }
@@ -202,7 +204,13 @@ export type PageEvent =
   | { page: "mic"; mic: Mic }
   | ({ page: "voice" } & Partial<VoiceState>);
 
+/** Everything the shop sells, open on the counter. category: what she opened it at. */
+export interface Menu {
+  category: string | null;
+}
+
 export interface State {
+  menu: Menu | null;
   // The shop, as the server tells it
   products: Product[];
   customers: Customer[];

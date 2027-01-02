@@ -255,7 +255,8 @@ def test_which_biscuits(pid):
     async def story(engine):
         s = await engine.open_session(1)
         t = await turn(engine, s, "biscuit dikhao")
-        assert t.shows == [("item_focus", {"product_id": pid(n), "state": "found"}) for n in (PARLE, GOOD_DAY, "Britannia Marie Gold")]
+        assert t.shows == [("menu_opened", {"category": "biscuit"}),
+                           *[("item_focus", {"product_id": pid(n), "state": "found"}) for n in (PARLE, GOOD_DAY, "Britannia Marie Gold")]]
 
     run(story, P.Parser(providers=[]))
 

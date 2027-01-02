@@ -701,6 +701,7 @@ class StoreEngine:
         elif turn.intent == "recall":
             await self._recall(s, emit)
         elif turn.intent == "list":
+            emit(Show("menu_opened", {"category": None}))
             emit(compose(s.language, [], self._list(s, await self._in_stock(s))))
         elif turn.intent == "need" and turn.items:
             await self._need_something(s, turn.items[0].say, emit)
@@ -912,6 +913,9 @@ class StoreEngine:
         """"kaun sa biscuit hai": up to 3 that are in stock. Never touches the bill."""
         matches = (await self._need("inventory", "search_products", {"query": item.say, "limit": 10}))["matches"]
         kinds = [m for m in matches if m["score"] == matches[0]["score"] and m["in_stock"]][:3]
+        words = item.say.split()
+        if kind := last_kind(words, words):
+            emit(Show("menu_opened", {"category": kind[2]}))
         if len(kinds) < 2:  # one, none, or not sold: the same answer as "biscuit hai kya"
             await self._ask(s, [item.model_copy(update={"say": norm(kinds[0]["name"])}) if kinds else item], emit)
             return

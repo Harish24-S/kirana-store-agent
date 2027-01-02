@@ -1,0 +1,67 @@
+/* The row above the shelf, and the whole menu when it is open */
+.shelf .top { display: flex; align-items: center; gap: 12px; }
+.shelf .groups { flex: 1; min-width: 0; }
+.see-all { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px 0 15px; border-radius: 22px; background: var(--marigold); color: var(--ink); font-size: 17px; font-weight: 660; white-space: nowrap; transition: transform 0.15s; }
+.see-all:hover { transform: translateY(-1px); }
+.see-all:active { transform: scale(0.98); }
+.shelf.open .see-all { background: var(--ink); color: var(--paper); }
+.see-all .narrow { display: none; }
+
+.catalog { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin: -5px; padding: 5px 9px 20px 5px; display: flex; flex-direction: column; gap: 16px; mask-image: linear-gradient(black calc(100% - 26px), transparent); }
+.catalog h3 { margin-bottom: 8px; font-size: 20px; font-weight: 680; }
+.catalog ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 10px; }
+.catalog .tile { display: grid; grid-template-columns: 46px minmax(0, 1fr) 36px; grid-template-rows: auto auto; align-content: center; column-gap: 10px; min-height: 66px; padding: 8px 9px; border-radius: 17px; }
+.catalog .tile .pack { grid-row: 1 / 3; align-self: center; width: 46px; height: 46px; margin: 0; }
+.catalog .tile .name { align-self: end; font-size: 16px; font-weight: 600; line-height: 1.08; white-space: normal; text-wrap: balance; }
+.catalog .tile .price { grid-column: 2; font-size: 17px; }
+.catalog .tile.empty .price { display: none; }
+.catalog .tile button { right: 9px; top: 50%; width: 36px; height: 36px; margin-top: -18px; border-radius: 12px; }
+.catalog .tile button::after { inset: -16px -9px -16px -152px; }
+.catalog .tile .gone { position: static; grid-column: 2 / 4; justify-self: start; margin-top: 2px; padding: 0 8px; font-size: 14px; }
+
+@media (min-width: 901px) {
+  .menu-open .counter-left { grid-template-rows: auto minmax(0, 1fr); }
+  .menu-open .stage .talk .lines { padding-top: 62px; }
+  .menu-open .stage .talk .reply, .menu-open .stage .talk .reply.short { font-size: 32px; }
+  .menu-open .stage .talk .reply.long { font-size: 26px; }
+  .menu-open .stage .talk .from-customer { font-size: 19px; -webkit-line-clamp: 1; }
+  .menu-open .stage .composer { padding-bottom: 18px; }
+  .menu-open .stage .mic { width: 76px; height: 76px; }
+  .menu-open .stage .mic svg { width: 34px; height: 34px; }
+}
+@media (max-height: 800px) and (min-width: 901px) {
+  .menu-open .stage .talk .reply, .menu-open .stage .talk .reply.short { font-size: 27px; }
+  .menu-open .stage .talk .reply.long { font-size: 22px; }
+  .menu-open .stage .mic { width: 64px; height: 64px; }
+  .catalog { gap: 12px; }
+  .catalog .tile { min-height: 58px; padding-block: 5px; }
+}
+/* Phone: the button is always there, and the open menu takes the place of the bill */
+@media (max-width: 900px) {
+  .counter .shelf .top { min-height: 44px; }
+  .counter .shelf:not(.open) .see-all { flex: 1; justify-content: center; }
+  .counter .shelf:not(.open), .counter.has-bill .shelf:not(.open) { display: flex; gap: 8px; height: auto; }
+  .counter .shelf:not(.open) .goods { flex: none; height: 116px; }
+  .counter.menu-open .bill { display: none; }
+  .counter.menu-open .shelf { display: flex; order: 2; flex: 1 1 0; min-height: 0; height: auto; gap: 8px; }
+  .counter.menu-open .groups { display: flex; }
+  .counter.menu-open .groups button { padding: 0 12px; font-size: 16px; }
+  .see-all { height: 42px; padding: 0 14px 0 11px; font-size: 16px; }
+  .see-all .wide { display: none; }
+  .see-all .narrow { display: inline; }
+  .catalog ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .catalog .tile { grid-template-columns: 36px minmax(0, 1fr) 32px; column-gap: 7px; min-height: 58px; padding: 6px 7px; }
+  .catalog .tile .pack { width: 36px; height: 36px; }
+  .catalog .tile .name { font-size: 15px; }
+  .catalog .tile .price { font-size: 15px; }
+  .catalog .tile button { right: 7px; width: 32px; height: 32px; margin-top: -16px; }
+}
+@media (max-width: 900px) and (max-height: 999px) { .counter.has-bill .shelf:not(.open) .goods { display: none; } }
+@media (max-width: 900px) and (max-height: 740px) { .counter .shelf:not(.open) .goods { display: none; } }
+@media (max-width: 900px) and (max-height: 560px) { .counter .shelf:not(.open) { display: none; } }
+/* While she asks for the name there is less room above */
+@media (min-width: 901px) { .counter.is-naming .talk .reply { font-size: 38px; } }
+@media (max-height: 800px) and (min-width: 901px) { .counter.is-naming .talk .reply { font-size: 29px; } }
+/* The open menu needs the room */
+.menu-open .talk.with-face > .face { opacity: 0; }
+.menu-open .talk.with-face .lines { width: 100%; padding-right: 32px; }
