@@ -7,6 +7,8 @@ Voqalize listens, decides when the customer has finished, handles interruptions 
 serves one call:
 - The engine's Show events become screen actions (session.on_show -> session.dispatch), also after an interruption.
 - Each Say becomes one unit of speech plus a caption.
+- A sentence that is not meant for her (engine.meant_for_her) is ignored: no speech, no caption, no change. Such a turn must not
+  get Voqalize's line for a slow turn, so that is off and the brain says it itself, only for sentences she answers.
 - Taps on the page (on_rtvi) change the bill silently: a brain cannot speak there.
 
 session.init (all optional): session_id = carry on with that CounterSession (voice <-> typing), customer_id (default: Rohan
@@ -29,7 +31,7 @@ from voqalize.sdk.wire import AckConfig, Config, IdleConfig, LateConfig, SttConf
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.engine import CounterSession, Show, StoreEngine  # noqa: E402
 from agent.parser import ParseResult  # noqa: E402
-from agent.phrases import ASKS_TO_CONFIRM, LATE, Say, compose  # noqa: E402
+from agent.phrases import ASKS_TO_CONFIRM, LATE, TAKES_YES, Say, compose  # noqa: E402
 
 DEFAULT_VOICE = "aurivox-1/ananya"
 DEFAULT_HEARING = "audira-multi"  # Hindi and English in one call; "audira" hears only the language the call is in
@@ -40,6 +42,8 @@ CUT_IDLE_MS = 4_000  # the same when something cut her off: if no sentence follo
 GOODBYE_AFTER_MS = 60_000  # of silence until she says goodbye and hangs up
 MAX_REMINDERS = 2  # the second one only if noise cut off the first
 LATE_MS = 6_000
+YES_SECONDS = 8  # a spoken "haan" confirms only this long after she asked
+MAX_IGNORED = 2  # sentences in a row that were not for her, until she asks what the customer wants
 PATIENCE_LISTING = 5  # 0 to 10: how long a pause in the middle of a list may be
 PATIENCE_CONFIRM = 3  # after "shall I confirm?" the answer is short
 MAX_SENTENCE = 240  # characters; the voice stays silent for a sentence over about 500
@@ -160,6 +164,10 @@ class KiranaBrain(Brain):
         self.cut = False  # her last reply was cut off, and no sentence has followed
         self.reminders = 0  # how often she has asked her question again in this silence
         self.silent_since: float | None = None
+        self.ignored = 0  # sentences in a row that were not meant for her
+        self.lost: tuple[str, bool] | None = None  # the customer's last sentence, if cut off before she said a word; is it on the page?
+        self.last_speech: tuple[int | None, str] = (None, "")  # (speech_id, ending) of what she said last; None = the greeting
+        self.may_confirm_at: float | None = None  # when her question "shall I confirm?" had been heard to the end
         self.patience = _patience()
         self.asked: dict[str, int] = {}  # the idle time and the patience Voqalize was last asked for
         self.tasks: set[asyncio.Task] = set()
@@ -196,6 +204,7 @@ class KiranaBrain(Brain):
             session.dispatch(BillUpdated(bill=self.engine.view(s)))
         say = await self.engine.greeting(s)
         session.dispatch(Caption(who="agent", text=say.screen))
+        self.last_speech = (None, say.ending)
         return say.voice
 
     async def _set_voice(self, session, first: bool = False) -> None:
@@ -211,7 +220,7 @@ class KiranaBrain(Brain):
                     tts=TtsConfig(voice=voice, language=language),
                     idle=IdleConfig(timeout_ms=IDLE_MS) if first else None,
                     ack=AckConfig(enabled=_ack()) if first else None,
-                    late=LateConfig(after_ms=LATE_MS, text=LATE[language])))
+                    late=LateConfig(enabled=False) if first else None))
                 self.voice, self.voice_language = voice, language
                 if first:
                     self.asked = {"idle": IDLE_MS, "patience": self._patience_now()}
@@ -249,17 +258,37 @@ class KiranaBrain(Brain):
     # ---------- turns: the only places that may speak ----------
 
     async def on_user_message(self, session, msg):
-        last_turn = time.monotonic() - self.started >= MAX_CALL_SECONDS
-        self.sentences += 1
-        sentence, answered = self.sentences, False
-        self.cut, self.reminders, self.silent_since = False, 0, None
-        self._tune()
+        now, t0 = time.monotonic(), time.perf_counter()
+        last_turn = now - self.started >= MAX_CALL_SECONDS
+        text, shown, answered, sentence = msg.text, False, False, 0
         try:
+            if not await self._meant_for_her(text):
+                self._report(TurnStep(kind="parser", name="ignored", duration_ms=round((time.perf_counter() - t0) * 1000)))
+                self.ignored += 1
+                self.silent_since = None  # the shop is not silent
+                if not self.lost:
+                    async for speech in self._not_for_her(session, last_turn):
+                        yield speech
+                    answered = True
+                    return
+                text, shown = self.lost  # the chatter cut off an order before she had answered it
+            else:
+                self.ignored = 0
+            if not shown:
+                session.dispatch(Caption(who="customer", text=text))
+            self.sentences += 1
+            sentence, self.lost = self.sentences, (text, True)
+            self.cut, self.reminders, self.silent_since = False, 0, None
+            self._tune()
             try:
-                session.dispatch(Caption(who="customer", text=msg.text))
-                async with aclosing(self.engine.handle(self.counter, msg.text)) as events:
+                may_confirm = self.may_confirm_at is not None and now - self.may_confirm_at < YES_SECONDS
+                async with aclosing(self._events(text, may_confirm)) as events:
                     async for event in events:
-                        if isinstance(event, Say):
+                        if isinstance(event, str):
+                            async for speech in self._unit(event):
+                                yield speech
+                        elif isinstance(event, Say):
+                            self.lost = None
                             await self._set_voice(session)
                             self._tune()  # she may be asking to confirm now
                             async for speech in self._speak(session, event, self.counter.last_turn):
@@ -273,10 +302,58 @@ class KiranaBrain(Brain):
                     yield speech
             answered = True
         finally:
-            if not answered and sentence == self.sentences:  # cut off before the end, maybe before the first word
+            if answered:
+                self.lost = None
+            elif not sentence:  # cut off before it was clear whether it was for her: take it as an order
+                self.lost = self.lost or (text, False)
+                self._cut_off()
+            elif sentence == self.sentences:  # cut off before the end, maybe before the first word
                 self._cut_off()
             if last_turn:  # also if the customer talks over the goodbye
                 session.end("time_limit")
+
+    async def _meant_for_her(self, text: str) -> bool:
+        try:
+            return await self.engine.meant_for_her(self.counter, text)
+        except Exception:
+            logger.exception("could not tell who a sentence was for; answering it")
+            return True
+
+    async def _not_for_her(self, session, last_turn: bool):
+        """Silence, unless the talk cut her off: then her question again. Without a bill she asks once what they want."""
+        if last_turn:
+            async for speech in self._speak(session, compose(self.counter.language, [], "time_up")):
+                yield speech
+            return
+        if self.ignored == MAX_IGNORED and not self.counter.bill:
+            say = self.engine.what_else(self.counter)
+        elif self.cut:
+            say = self.engine.reminder(self.counter)
+        else:
+            return
+        self.cut = False
+        self._tune()
+        async for speech in self._speak(session, say):
+            yield speech
+
+    async def _events(self, text: str, may_confirm: bool):
+        """The engine's events, and once the line for a slow turn (a str) if the first one takes long."""
+        async with aclosing(self.engine.handle(self.counter, text, may_confirm=may_confirm)) as events:
+            wait: float | None = LATE_MS / 1000
+            while True:
+                step = asyncio.ensure_future(anext(events, None))
+                try:
+                    done, _ = await asyncio.wait({step}, timeout=wait)
+                    if not done:
+                        yield LATE[self.counter.language]
+                    wait, event = None, await step
+                finally:
+                    if not step.done():
+                        step.cancel()
+                        await asyncio.gather(step, return_exceptions=True)
+                if event is None:
+                    return
+                yield event
 
     async def on_user_idle(self, session, idle):
         """Her open question once more, then quiet, then a goodbye after a minute. Not by idle.level: a cut restarts that."""
@@ -303,12 +380,17 @@ class KiranaBrain(Brain):
 
     async def _speak(self, session, say: Say, turn: dict | None = None):
         session.dispatch(Caption(who="agent", text=say.screen))
+        async for speech in self._unit(say.voice, say.ending, turn):
+            yield speech
+
+    async def _unit(self, text: str, ending: str = "", turn: dict | None = None):
         start = SpeechStart()
         yield start
         self.speech_of[start.speech_id] = self.sentences
+        self.last_speech, self.may_confirm_at = (start.speech_id, ending), None
         if turn:
             self.spoken_turns[start.speech_id] = turn
-        for chunk in chunks(say.voice):
+        for chunk in chunks(text):
             yield SpeechChunk(chunk)
         yield SpeechEnd()
 
@@ -319,9 +401,14 @@ class KiranaBrain(Brain):
         if turn and fin.interrupted:
             turn["heard"] = False
         # The greeting is not in speech_of. A reply from before the customer's last sentence is not waiting for an answer.
-        said_after = self.speech_of.pop(fin.speech_id, 0)
+        known, said_after = fin.speech_id in self.speech_of, self.speech_of.pop(fin.speech_id, 0)
+        last, ending = self.last_speech
+        if last != (fin.speech_id if known else None):
+            return  # she has said something else since
         if fin.interrupted and said_after == self.sentences:
             self._cut_off()
+        elif not fin.interrupted and ending in TAKES_YES:
+            self.may_confirm_at = time.monotonic()
 
     def _cut_off(self) -> None:
         """Somebody talked over her, or it was only noise. If no sentence follows soon, on_user_idle asks again."""

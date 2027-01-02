@@ -10,11 +10,15 @@ from typing_extensions import TypedDict
 from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from rapidfuzz import fuzz  # noqa: E402
+
 from common.db import get_conn, init_schema, run_effect  # noqa: E402
-from common.text import closeness, norm, sound, sound_hi, sounds_like  # noqa: E402
+from common.text import closeness, norm, one_slip, sound, sound_hi, sounds_like  # noqa: E402
 
 mcp = FastMCP("inventory")
 
+NEAR_SCORE = 80  # from here on a word that matches nothing may be a product's name, misheard
+NOT_A_NAME = {"good", "गुड"}  # alone it is jaggery (गुड़), not Good Day
 MIN_SCORE = 65  # two of three words known is enough, one of two is not
 
 
@@ -50,6 +54,23 @@ def _sound_score(q: str, fields: list[str]) -> float:
     return sum(90.0 if len(sound(w)) >= 4 and sound(w) in sounds else max(closeness(w, v) for v in vocab) for w in words) / len(words)
 
 
+def _near(q: str, products: list[dict]) -> list[dict]:
+    """The products whose Hindi name is closest to words that nothing matched ("नैगी" -> Maggi), or []. Only to ask about.
+    One similar sound in a short name costs 25 points, as much as नमक is from नमकीन, so that is looked at by itself."""
+    if len(q.replace(" ", "")) < 3:
+        return []
+    heard = sound_hi(q)
+
+    def score(p: dict) -> float:
+        names = [n for n in map(norm, [p["spoken_hi"], *(p["aliases_hi"] or "").split(",")]) if n]
+        sounds = [sound_hi(n) for n in names] if heard else []
+        return max([fuzz.ratio(q, n) for n in names] + [max(fuzz.ratio(heard, s), 90 * one_slip(heard, s)) for s in sounds], default=0)
+
+    scored = [(score(p), p) for p in products]
+    best = max((s for s, _ in scored), default=0)
+    return [_card(p, s) for s, p in scored if s == best] if best >= NEAR_SCORE else []
+
+
 def _card(p: dict, score: float | None = None) -> dict:
     out = {
         "product_id": p["id"],
@@ -72,10 +93,12 @@ def search_products(query: str, limit: int = 3) -> dict:
     Call this once per item the customer asks for, with just the item words (no quantity).
     Returns {"query", "matches": [{product_id, name, price, unit, stock, in_stock, category, score}]},
     best match first. score is 0-100: 100 = exact alias/name match, 80+ = confident,
-    below 80 = weak guess (ask the customer to confirm). Empty matches = not sold here.
+    below 80 = weak guess (ask the customer to confirm). Empty matches = not sold here, or misheard: then
+    "near" lists the products whose Hindi name is closest to the words (in the same shape). Ask about those
+    ("Maggi chahiye?"), never add them without a yes. Empty or missing "near" = not sold here.
     """
     q = norm(query)
-    if not q:
+    if not q or q in NOT_A_NAME:
         return {"query": query, "matches": []}
     with get_conn() as conn:
         products = conn.execute("SELECT * FROM products").fetchall()
@@ -89,7 +112,8 @@ def search_products(query: str, limit: int = 3) -> dict:
 
     # Best score first; among ties, prefer items that are in stock.
     scored.sort(key=lambda sp: (sp[0], sp[1]["stock"] > 0, sp[1]["stock"]), reverse=True)
-    return {"query": query, "matches": [_card(p, s) for s, p in scored[: max(1, limit)]]}
+    out = {"query": query, "matches": [_card(p, s) for s, p in scored[: max(1, limit)]]}
+    return out if scored else out | {"near": _near(q, products)[: max(1, limit)]}
 
 
 @mcp.tool()

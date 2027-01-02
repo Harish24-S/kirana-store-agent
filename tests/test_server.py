@@ -119,8 +119,8 @@ def test_demo_order_then_confirm(client, pid, caplog):
 
 
 def test_typed_and_voice_give_the_same_actions(pid):
-    """The demo, a change, chatter and the confirm: same order, same payloads, same words."""
-    sentences = [DEMO, "ek aur maggi", "ruko", "haan, kar do", "haan"]
+    """The demo, a change, a closing word and the confirm: same order, same payloads, same words."""
+    sentences = [DEMO, "ek aur maggi", "bas", "haan, kar do", "haan"]
 
     async def story(c, _):
         out = []

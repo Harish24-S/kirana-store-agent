@@ -53,7 +53,9 @@ class Item(BaseModel):
     qty: int | float = Field(default=1, ge=0, le=1000)
     unit: Literal["kg", "g", "l", "ml", "dozen", "pack"] | None = None  # pack: only the engine sets it
     action: Literal["add", "remove", "set"] = "add"
-    ref: Literal["last_time", "usual", "weekly"] | None = None  # weekly: only from the rules
+    # weekly and this: only from the rules. this = the product touched or mentioned last ("yeh do de do"); then `say` is empty
+    # and qty 0 means that no number was said
+    ref: Literal["last_time", "usual", "weekly", "this"] | None = None
 
     @field_validator("say")
     @classmethod
@@ -74,6 +76,7 @@ class Turn(BaseModel):
                     "browse",  # "kaun sa biscuit hai"
                     "another",  # "koi aur doodh dikhao": a different one instead
                     "insist",  # "amul hi chahiye"
+                    "price",  # "iska daam kya hai"
                     "replace"]  # "yeh nahi, nandini de do"; item qty 0 = as many as before
     lang: Literal["hi", "en"] = "hi"
     items: list[Item] = Field(default_factory=list, max_length=30)
@@ -253,6 +256,12 @@ THIS_NOT = _phrases(",".join(f"{this} {no}" for this in ("yeh", "ye", "yah", "ye
                                      for no in ("नहीं चाहिए", "नहीं", "मत दो", "मत देना", "मत", "हटा दो", "हटाओ"))
                     + ",iski jagah,iske badle,instead of this,instead,not this one,not this,इसकी जगह,इसके बदले")
 NOT_WANTED = _phrases("nahi chahiye,nahin chahiye,nahi lena,mat dena,mat do,नहीं चाहिए,नहीं लेना,मत देना,मत दो")
+# The product touched or mentioned last: "yeh do de do", "isko do kar do", "yeh wala hata do", "iska daam kya hai"
+WITH_THIS = _phrases("iske saath mein,iske saath,iske sath,is ke saath,is ke sath,along with this,with this,इसके साथ में,इसके साथ,इस के साथ")
+THIS_ONE = _phrases("yeh wala,yeh wali,yeh wale,ye wala,ye wali,ye wale,yah wala,yah wali,is wale ko,is wali ko,is wale ka,is wali ka,is wale,is wali,yeh,ye,yah,"
+                    "isko,ise,isse,isme se,isme,iska,iski,iske,this one,this,"
+                    "यह वाला,यह वाली,यह वाले,ये वाला,ये वाली,ये वाले,इस वाले को,इस वाली को,इस वाले का,इस वाली का,इस वाले,इस वाली,यह,ये,"
+                    "इसको,इसे,इससे,इसमें से,इसमें,इसका,इसकी,इसके")
 ONLY_THAT = _words("hi ही")  # "amul hi chahiye"
 # Everyday words: never "X is not sold here"
 ORDINARY = NOT_ASKING | QUESTION | AROUND | TOOK | {w for ps in (DONE, THANKS, REPEAT, WAIT, DISCOUNT, PAY, OTHER_ONE, WHICH, WEEKLY, USUAL, LAST_TIME)
@@ -294,6 +303,7 @@ LETTERS = dict(zip("अआइईउऊऋएऐओऔऑकखगघङचछज
                    "aa i ee u oo ri e ai o au o".split()))
 
 
+ALL_ITEM_WORDS = set(ROMAN.values())  # what people buy in such a shop, sold here or not
 ROMAN_SOUNDS = {}  # sound of a known word -> how `say` spells it
 for _w, _say in ROMAN.items():
     ROMAN_SOUNDS.setdefault(sound_hi(_w), _say)
@@ -425,6 +435,10 @@ def quick_parse(text: str, bill_items: list[str] = ()) -> Turn | None:
         return special
     if asked := ask_items(text):
         return Turn(intent="ask", lang=lang, items=[Item(say=say) for say in asked])
+    if _has(tokens, WITH_THIS) or _has(tokens, THIS_ONE):
+        turn = _read_items(text, bill_items)
+        if turn.items and (_has(tokens, WITH_THIS) or any(i.ref == "this" for i in turn.items)):
+            return turn
     return None
 
 
@@ -500,6 +514,11 @@ def _special(text: str, tokens: list[str], bill_items: list[str]) -> Turn | None
                 and not any(w in ("aur", "and", "और") for w in tokens) and not _has(tokens[: -len(p)], [*GIVE, *REMOVE, *LAST_TIME]):
             return Turn(intent="change", items=[Item(say=" ".join(rest), qty=0, action="remove")])
 
+    # "iska daam kya hai?", "yeh kitne ka hai"
+    if _has(tokens, THIS_ONE) and _has(tokens, HOW_MUCH) and not _has(tokens, TOTAL) \
+            and not _left(tokens, THIS_ONE, HOW_MUCH, ASKING, ASK_AROUND, chatter):
+        return Turn(intent="price")
+
     # "kaun sa biscuit hai?", "biscuit dikhao"
     if _has(tokens, WHICH) and not _has(tokens, GIVE) and not _has(tokens, HOW_MUCH) and not any(w in NOT_ASKING - NOISE - CHEAP for w in tokens) and not any(_has(tokens, p) for _, p in STORE):
         rest = _left(tokens, WHICH, ASKING, ASK_AROUND, chatter, CONFIRM, drop=CHEAP)
@@ -573,6 +592,14 @@ def offer_answer(text: str) -> Item | None:
     return Item(qty=numbers[0] if numbers else 1, unit=units[0] if units else None, ref=None if numbers else "usual")
 
 
+SAYS_CONFIRM = _words("confirm confirmed pakka कन्फर्म पक्का")
+
+
+def says_confirm(text: str) -> bool:
+    """"confirm kar do", "pakka kar do" and the page's button ("haan, confirm kar do"): more than a plain "haan"."""
+    return any(w in SAYS_CONFIRM for w in _tokens(text))
+
+
 _CHATTER_ROMAN = sorted({tuple(romanise(" ".join(p)).split()) for p in [*CHATTER, *CONFIRM, *([w] for w in NOT | FILLER if w not in ("ji", norm("जी")))]},
                         key=len, reverse=True)
 _NOT_ITEM = {romanise(w) for w in NOISE | set(NUMBERS) | {p[0] for p in MORE}} - {"paav", "pav", "pao", ""}  # pav is bread
@@ -593,6 +620,7 @@ def without_chatter(say: str) -> str:
 
 PAV = ("pav", "paav", "pao", norm("पाव"))
 LAST_, USUAL_, REMOVE_, GIVE_ = MARKS = ("<last>", "<usual>", "<remove>", "<give>")
+THIS_ = "<this>"  # stands in the place of an item word
 
 
 def _segments(text: str) -> list[list[str]]:
@@ -601,10 +629,11 @@ def _segments(text: str) -> list[list[str]]:
     out = []
     for part in re.split(r"[,;+&।?!\n]|\.(?!\d)", text):
         seg: list[str] = []
-        for w in _take(_tokens(part), CHATTER)[0]:
+        tokens = _take(_take(_tokens(part), CHATTER)[0], WITH_THIS)[0]
+        for w in _take(tokens, THIS_ONE, THIS_)[0]:
             if w in ("aur", "and", "और", "or"):
-                lead = [x for x in seg if x not in NOISE and x not in NOT and not any(x == p[0] for p in CONFIRM)]
-                if len(lead) == 1 and _number(lead[0]) is not None:
+                lead = [x for x in seg if x not in NOISE and x not in NOT and x != THIS_ and not any(x == p[0] for p in CONFIRM)]
+                if len(lead) == 1 and _number(lead[0]) is not None or not lead and THIS_ in seg:  # "yeh aur do de do"
                     seg.append("aur")  # number + aur = "more"
                     continue
                 out.append(seg)
@@ -683,8 +712,11 @@ def _pairs(tokens: list[str]) -> list[tuple[list[str], float | None, str | None]
 
 def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
     """The whole job without a model. Less clever than one: unknown words become the item."""
-    if quick := quick_parse(text, bill_items):
-        return quick
+    return quick_parse(text, bill_items) or _read_items(text, bill_items)
+
+
+def _read_items(text: str, bill_items: list[str] = ()) -> Turn:
+    """rule_parse for a sentence that quick_parse does not know."""
     lang, heard = detect_lang(text), _tokens(text)
     all_tokens = _take(heard, CHATTER)[0]
     if _has(heard, DO_YOU) and not _has(all_tokens, GIVE):
@@ -714,6 +746,17 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
             if refused in found:
                 found.remove(refused)
         refused = None
+        if any(THIS_ in words for words, _, _ in pairs):
+            verb = give or set_ or remove or more or turned_down or correcting
+            counted = _number(seg[-1]) is not None  # "yeh teen", but not "yeh 50 ka hai"
+            for words, n, unit in [p for p in pairs if p[0] == [THIS_]]:
+                if (verb or counted) and (n is not None or remove or turned_down or len(pairs) == 1):
+                    action = "remove" if remove or turned_down else "set" if n is not None and not more else "add"
+                    qty = n if n is not None else 1 if more and action == "add" else 0
+                    found.append([words, qty, unit, action, "this", True])
+            pairs = [([w for w in words if w != THIS_], n, unit) for words, n, unit in pairs if words != [THIS_]]  # "yeh maggi do de do"
+            if not pairs:
+                continue
         if (last or usual) and not pairs:
             pairs = [([], None, None)]
         for words, n, unit in pairs:
@@ -739,7 +782,7 @@ def rule_parse(text: str, bill_items: list[str] = ()) -> Turn:
         if found[i + 1][3] == "remove" and found[i][1] is None and not found[i][5] and bill_items:
             found[i][3], found[i][5] = "remove", True
 
-    items = [Item(say=romanise(" ".join(w)), qty=n if n is not None else (0 if action == "remove" else 1),
+    items = [Item(say="" if ref == "this" else romanise(" ".join(w)), qty=n if n is not None else (0 if action == "remove" else 1),
                   unit=unit, action=action, ref=ref) for w, n, unit, action, ref, _ in found]
     # A long sentence with one "item", no number, no verb like "dena" and no "pichli baar" is just talk
     length = len(heard) if items and len(items[0].say.split()) > 1 else len([w for w in all_tokens if w not in FILLER])
@@ -801,6 +844,9 @@ def read_reply(content: str | None, text: str, bill_items: list[str] = ()) -> Tu
     if turn.intent not in MODEL_INTENTS:
         raise ValueError(f"intent {turn.intent} is not for models")
     # Cheap checks that do not need a model
+    for i in turn.items:
+        if i.ref not in ("last_time", "usual"):
+            i.ref = None  # the others are only for the rules
     if DEVANAGARI.search(text):
         turn.lang = "hi"
     if not any(_number(w) is not None for w in _take(_tokens(text), REMOVE + GIVE + SET)[0] if w not in ("a", "an")):

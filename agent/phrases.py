@@ -192,6 +192,8 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "offer_these": ("दूँ?", "Doon?", "Shall I add that?"),
     "offer_next": ("{b} है, {price}, दूँ?", "{b} hai, {price}. Doon?", "We have {b}, {price}, shall I add it?"),
     "offer_usual": ("हमेशा {w} {a} दूँ, या कुछ और?", "Hamesha {w} {a} doon, ya kuch aur?", "Your usual {a}, or something else?"),
+    "did_you_mean": ("{items} चाहिए?", "{items} chahiye?", "Did you mean {items}?"),  # the name was misheard
+    "what_else": ("बताइए, क्या चाहिए?", "Bataiye, kya chahiye?", "Tell me, what would you like?"),  # people talk, but not to her
     "offer_same": ("वही दे दूँ?", "Wahi de doon?", "Shall I give you the same?"),
     "keep_it": ("{a} खत्म है। {b} रखूँ?", "{a} khatam hai. {b} rakhoon?", "{a} is out of stock. Shall I keep {b}?"),
     "which_one": ("{items} हैं। कौन सा दूँ?", "{items} hain. Kaun sa doon?", "We have {items}. Which one would you like?"),
@@ -228,7 +230,8 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
               "Sorry, something went wrong. Please say that again."),
 }
 ASKS_TO_CONFIRM = {"total_ask", "other_open"}
-LATE = {"hi": "बस एक मिनट, देख रही हूँ।", "en": "Just a moment, I'm checking."}  # Voqalize says this when a turn is slow
+TAKES_YES = ASKS_TO_CONFIRM | {"confirm_failed"}  # after these a spoken "haan" confirms the bill
+LATE = {"hi": "बस एक मिनट, देख रही हूँ।", "en": "Just a moment, I'm checking."}  # the brain says this when a turn is slow
 MAX_SPOKEN_NOTES = 3  # the spoken reply stays short; the caption always has everything
 
 

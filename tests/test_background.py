@@ -1,0 +1,221 @@
+"""The microphone hears the whole shop. In a call she answers only what is meant for her, and a plain "haan" confirms only right
+after she asked. Typing is not affected. Through Voqalize's text driver, with the real parser in rules mode."""
+import asyncio
+
+import pytest
+from loguru import logger
+from test_brain import Clock, call, silence
+from test_engine import MAGGI, lines, run, turn
+
+from agent import parser as P
+from voice import brain as B
+
+pytestmark = pytest.mark.usefixtures("db")
+BREAD = "Modern White Bread 400g"
+IGNORED = ["अरे भाई गाड़ी हटाओ", "मम्मी चलो ना", "दो मिनट रुको", "भैया जल्दी करो", "बारिश होने वाली है", "चाय पी के आते हैं", "तीन नंबर गली में है",
+           "आज मैच कौन जीता", "यहाँ साइन कर दो", "हाँ हाँ मैं आ रहा हूँ", "फोन पे कर दिया है", "बिल भेज दो उसको"]
+ANSWERED = ["दो मैगी", "पेप्सी मिलेगा", "कोलगेट दे दो", "शैम्पू चाहिए", "चाय पत्ती", "अंडे", "एक और मैगी", "दो कर दो", "कितना हुआ",
+            "बिस्किट हटा दो", "नहीं रहने दो", "वही यूज़ुअल दे दो"]
+IGNORED_ROMAN = ["are bhai gaadi hatao", "mummy chalo na", "do minute ruko", "bhaiya jaldi karo", "baarish hone wali hai", "chai pee ke aate hain",
+                 "teen number gali mein hai", "aaj match kaun jeeta", "yahan sign kar do", "haan haan main aa raha hoon", "phone pe kar diya hai",
+                 "bill bhej do usko"]
+ANSWERED_ROMAN = ["do maggi", "pepsi milega", "colgate de do", "shampoo chahiye", "chai patti", "ande", "ek aur maggi", "do kar do", "kitna hua",
+                  "biscuit hata do", "nahi rehne do", "wahi usual de do"]
+MORE_IGNORED = ["कल मिलते हैं", "बेटा इधर आओ", "रास्ता छोड़ो", "मुझे जाने दो", "पापा आ रहे हैं क्या", "दूध वाला आया था", "उसने फोन नहीं उठाया", "दो बजे आना",
+                "दाल चावल खा के आया हूँ", "let's go home", "I need to go", "call me later", "ruko", "एक मिनट"]
+MORE_ANSWERED = ["एक नैगी", "नैगी", "बासमती चावर", "yeh do de do", "इसका दाम क्या है", "इसके साथ एक दूध", "नमस्ते", "बस", "हो गया", "ठीक है", "नहीं", "कैंसल कर दो",
+                 "pichli baar kya liya tha", "koi aur doodh dikhao", "maggi hai kya", "आधा किलो चीनी", "give me two maggi", "how much is it", "kuch aur",
+                 "यूपीआई चलेगा", "discount milega", "biscuit dikhao", "नहीं नहीं तीन", "मैगी खत्म हो गई क्या", "do pepsi", "फिर से बोलो", "बच्चों के लिए बिस्किट"]
+ASK = "कुल अट्ठाईस रुपये, पक्का कर दूँ?"
+
+
+@pytest.fixture(autouse=True)
+def no_hidden_errors():
+    """A turn that crashes is silent too, so silence alone proves nothing."""
+    errors = []
+    sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
+    yield
+    logger.remove(sink)
+    assert errors == []
+
+
+@pytest.mark.parametrize("bill", [True, False])
+def test_who_is_it_for(bill):
+    async def story(engine):
+        s = await engine.open_session(1)
+        if bill:
+            await turn(engine, s, "do maggi dena")
+        before, calls = lines(s), len(s.trace)
+        wrong = [(text, want) for texts, want in ((IGNORED + IGNORED_ROMAN + MORE_IGNORED, False), (ANSWERED + ANSWERED_ROMAN + MORE_ANSWERED, True))
+                 for text in texts if await engine.meant_for_her(s, text) is not want]
+        assert wrong == [] and lines(s) == before
+        assert {c["tool"] for c in s.trace[calls:]} == {"search_products"}
+
+    run(story, P.Parser(providers=[]))
+
+
+def test_what_she_ignores_in_a_call():
+    async def story(c, _):
+        await c.say("do maggi dena")
+        for text in IGNORED:
+            before = len(c.d.ui_commands)
+            assert await c.say(text) == ("", []), text
+            assert len(c.d.ui_commands) == before and lines(c.counter) == {MAGGI: 2}, text
+        assert not c.ended()
+
+    call(story)
+
+
+def test_what_she_answers_in_a_call():
+    async def story(c, _):
+        for text in ANSWERED:
+            if not c.counter.bill:
+                await c.say("do maggi aur ek biscuit dena")
+            spoken, shown = await c.say(text)
+            assert spoken and shown[0] == ("caption", {"who": "customer", "text": text}) and shown[-1][1].get("who") == "agent", text
+            await c.say("cancel kar do")
+
+    call(story)
+
+
+def test_a_typed_sentence_always_gets_an_answer():
+    async def story(engine):
+        s = await engine.open_session(1)
+        for text in IGNORED:
+            assert (await turn(engine, s, text)).say.screen
+        await turn(engine, s, "do maggi dena")
+        await turn(engine, s, "bas")
+        assert (await turn(engine, s, "theek hai")).actions == ["order_confirmed"]
+
+    run(story, P.Parser(providers=[]))
+
+
+# ---------- cut off by chatter ----------
+
+def test_chatter_that_cuts_her_off():
+    async def story(c, _):
+        await c.d.barge_in("do maggi dena", wait_for_complete=True, heard_prefix="कुल")
+        await asyncio.sleep(0.05)
+        spoken, shown = await c.say("मम्मी चलो ना")
+        assert spoken == ASK and [p["who"] for a, p in shown] == ["agent"]
+        assert await c.say("मम्मी चलो ना") == ("", [])  # this time it did not cut her off
+        await c.say("confirm kar do")
+        assert c.counter.last_order["bill"]["total"] == 28
+
+    call(story)
+
+
+def test_chatter_right_after_an_order_does_not_lose_it():
+    async def story(c, _):
+        real, gate = c.engine.parser.parse, asyncio.Event()
+
+        async def slow(*a):
+            await gate.wait()
+            return await real(*a)
+
+        c.engine.parser.parse = slow
+        before = len(c.d.ui_commands)
+        await c.d.barge_in("do maggi dena", wait_for_speech=False, speak_delay=0.1)
+        gate.set()
+        assert (await c.say("अरे भाई गाड़ी हटाओ"))[0] == ASK and lines(c.counter) == {MAGGI: 2}
+        assert [p["text"] for a, p in c.shown(before) if a == "caption" and p["who"] == "customer"] == ["do maggi dena"]
+
+    call(story)
+
+
+def test_two_ignored_sentences_without_a_bill():
+    async def story(c, _):
+        said = [(await c.say(text))[0] for text in IGNORED[:5]]
+        assert said == ["", "बताइए, क्या चाहिए?", "", "", ""]
+        await c.say("haan")  # she asked something else since the greeting, so this is not the usual Maggi
+        assert c.counter.bill is None
+        assert [(await c.say(text))[0] for text in IGNORED[:2]] == ["", "बताइए, क्या चाहिए?"]  # after an answer it counts from the start
+
+    call(story)
+
+
+def test_chatter_keeps_the_call_open_and_an_offer_too(monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        await c.say("bread hai kya")
+        for text in IGNORED[:3]:
+            clock.now += 30
+            assert (await c.say(text))[0] == ""
+        assert not c.ended() and await silence(c, clock, 20) != [] and not c.ended()
+        await c.say("haan")
+        assert lines(c.counter) == {MAGGI: 2, BREAD: 1}
+
+    call(story)
+
+
+# ---------- the line for a slow turn ----------
+
+def test_the_late_line_is_hers_and_never_for_chatter(monkeypatch):
+    monkeypatch.setattr(B, "LATE_MS", 150)
+
+    async def story(c, _):
+        assert [r.config.late.enabled for r in c.d.requests if r.config.late] == [False]  # Voqalize's own would also cover silence
+        assert (await c.say("मम्मी चलो ना", quiet_for=0.5))[0] == ""
+        real = c.engine.parser.parse
+
+        async def slow(*a):
+            await asyncio.sleep(0.4)
+            return await real(*a)
+
+        c.engine.parser.parse = slow
+        turn = await c.d.user_says("do maggi dena", quiet_for=0.6)
+        assert [u.text for u in turn.units] == ["बस एक मिनट, देख रही हूँ।", ASK] and lines(c.counter) == {MAGGI: 2}
+
+    call(story)
+
+
+# ---------- a spoken yes ----------
+
+@pytest.mark.parametrize("yes", ["haan", "ठीक है ठीक है", "हाँ कर दो"])
+def test_yes_counts_only_right_after_the_question(monkeypatch, yes):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        await asyncio.sleep(0.05)  # until the brain knows that it was heard
+        clock.now += 8
+        assert (await c.say(yes))[0] == ASK and c.counter.bill  # too late: she asks again
+        await asyncio.sleep(0.05)
+        clock.now += 7
+        assert "पक्का हो गया" in (await c.say(yes))[0] and c.counter.bill is None
+
+    call(story)
+
+
+def test_yes_to_a_question_that_was_not_heard():
+    async def story(c, _):
+        await c.d.barge_in("do maggi dena", wait_for_complete=True, heard_prefix="कुल")
+        await asyncio.sleep(0.05)
+        assert (await c.say("theek hai"))[0] == ASK and c.counter.bill
+        await c.say("theek hai")
+        assert c.counter.bill is None
+
+    call(story)
+
+
+def test_yes_after_another_reply():
+    async def story(c, _):
+        await c.say("do maggi dena")
+        assert "जल्दी आ रही है" in (await c.say("aaj kitni bikri hui"))[0]  # not "shall I confirm?"
+        assert (await c.say("theek hai"))[0] == ASK and c.counter.bill
+
+    call(story)
+
+
+@pytest.mark.parametrize("text", ["confirm kar do", "pakka kar do", "पक्का कर दो", "कन्फर्म कर दो", "haan, confirm kar do"])
+def test_these_always_confirm(monkeypatch, text):
+    clock = Clock(monkeypatch)
+
+    async def story(c, _):
+        await c.say("do maggi dena")
+        clock.now += 50
+        assert "पक्का हो गया" in (await c.say(text))[0] and c.counter.bill is None
+
+    call(story)

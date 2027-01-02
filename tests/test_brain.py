@@ -3,6 +3,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from contextlib import asynccontextmanager
 
 import pytest
@@ -105,7 +106,7 @@ def test_greeting(init, voice, screen, lang):
         assert c.voices() == [("aurivox-1/ananya", lang)]
         (first,) = c.d.requests
         assert list(first.config.stt.languages) == ["hi", "en"] and first.config.idle.timeout_ms == 8000
-        assert (first.config.stt.patience, first.config.ack.enabled, first.config.late.after_ms) == (5, False, 6000)
+        assert (first.config.stt.patience, first.config.ack.enabled, first.config.late.enabled) == (5, False, False)
 
     call(story, init)
 
@@ -256,6 +257,8 @@ class Clock:
     def monotonic(self):
         return self.now
 
+    perf_counter = staticmethod(time.perf_counter)
+
 
 async def silence(c, clock, seconds):
     """Nobody says anything for so long: Voqalize's idle turns, as the brain set the timer. Returns what she said."""
@@ -336,6 +339,7 @@ def test_noise_cuts_her_off(monkeypatch, cut):
         assert [i for i, _ in c.tuned() if i][-1] == 4000
         assert await silence(c, clock, 5) == [f"{total}, पक्का कर दूँ?"]
         assert await silence(c, clock, 30) == [] and not c.ended()
+        assert (await c.say("haan"))[0] == f"{total}, पक्का कर दूँ?"  # she asked too long ago: once more
         await c.say("haan")
         assert c.counter.last_order["bill"]["total"] == (68 if cut == "playing" else 28)
 
@@ -377,11 +381,9 @@ def test_patience_follows_the_question():
     async def story(c, _):
         assert c.tuned() == [(8000, 5)]
         await c.say("do maggi dena")
-        await asyncio.sleep(0.05)
-        assert c.tuned()[-1] == (None, 3)
+        assert await c.d._wait_for(lambda: c.tuned()[-1] == (None, 3)), c.tuned()
         await c.say("bread hai kya")
-        await asyncio.sleep(0.05)
-        assert c.tuned()[-1] == (None, 5)
+        assert await c.d._wait_for(lambda: c.tuned()[-1] == (None, 5)), c.tuned()
 
     call(story)
 

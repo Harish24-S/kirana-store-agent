@@ -95,7 +95,7 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 ### Voice (in progress)
 
-`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. After 8 seconds of silence it repeats its open question once (after 4 if noise cut it off), and after a minute it says goodbye. `STT_PATIENCE` (0 to 10) fixes how long it waits through a pause, and `VOICE_ACK=1` turns on Voqalize's own short acknowledgements. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
+`voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. After 8 seconds of silence it repeats its open question once (after 4 if noise cut it off), and after a minute it says goodbye. It answers only what is meant for it: other talk in the shop is ignored, and a plain "haan" confirms only right after it asked. A product name that was misheard is asked about, never added. `STT_PATIENCE` (0 to 10) fixes how long it waits through a pause, and `VOICE_ACK=1` turns on Voqalize's own short acknowledgements. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
 
 ## MCP tools
 

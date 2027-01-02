@@ -55,6 +55,15 @@ def sound_hi(s: str) -> str:
     return re.sub(r"(.)\1+", r"\1", "".join(SOUNDS_HI.get(c, "") for c in norm(s).replace("\u094d\u092f\u093e", "\u0948")))  # म्यागी -> मैगी
 
 
+SIMILAR = {frozenset(pair) for pair in ("mn", "mb", "gk", "bp", "dt", "lr", "jc")}  # sounds that are easily heard for each other
+
+
+def one_slip(a: str, b: str) -> bool:
+    """True if two sound_hi keys differ in exactly one sound, and that one is similar: नैगी, मैकी and बैगी against मैगी."""
+    other = [frozenset(pair) for pair in zip(a, b) if pair[0] != pair[1]]
+    return len(a) == len(b) >= 3 and len(other) == 1 and other[0] in SIMILAR
+
+
 def sounds_like(a: str, b: str) -> bool:
     """Same sound, or one small slip in a long word. Two or fewer sounds (चाय, तेल) say too little, so those never match."""
     if min(len(a), len(b)) < 3:
