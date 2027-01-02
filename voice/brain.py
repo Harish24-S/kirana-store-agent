@@ -30,7 +30,7 @@ from voqalize.sdk.wire import AckConfig, Config, IdleConfig, LateConfig, SttConf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.engine import CounterSession, Show, StoreEngine  # noqa: E402
-from agent.parser import ParseResult  # noqa: E402
+from agent.parser import ParseResult, quick_parse  # noqa: E402
 from agent.phrases import ASKS_TO_CONFIRM, LATE, TAKES_YES, Say, compose  # noqa: E402
 
 DEFAULT_VOICE = "aurivox-1/ananya"
@@ -147,6 +147,12 @@ def chunks(text: str) -> list[str]:
         if sentence:
             out.append(sentence if sentence[-1] in "।.?!" else sentence + stop)
     return [c + " " for c in out[:-1]] + out[-1:]
+
+
+def heard_the_total(heard: str, generated: str) -> bool:
+    """Did the customer hear the price, or the whole reply if it has none? heard is the start of generated, up to the cut."""
+    price = list(re.finditer(r"रुपय[ेा]|रुपए|rupay?ee?|rupees?", generated, re.I))
+    return len(heard.rstrip()) >= (price[-1].end() if price else len(generated.rstrip()))
 
 
 class KiranaBrain(Brain):
@@ -267,7 +273,7 @@ class KiranaBrain(Brain):
                 self.ignored += 1
                 self.silent_since = None  # the shop is not silent
                 if not self.lost:
-                    async for speech in self._not_for_her(session, last_turn):
+                    async for speech in self._not_for_her(session, text, last_turn):
                         yield speech
                     answered = True
                     return
@@ -319,13 +325,18 @@ class KiranaBrain(Brain):
             logger.exception("could not tell who a sentence was for; answering it")
             return True
 
-    async def _not_for_her(self, session, last_turn: bool):
-        """Silence, unless the talk cut her off: then her question again. Without a bill she asks once what they want."""
+    async def _not_for_her(self, session, text: str, last_turn: bool):
+        """Silence, unless the talk cut her off: then her question again, or only "ji, boliye" after "ruko". Without a bill she asks
+        once what they want."""
         if last_turn:
             async for speech in self._speak(session, compose(self.counter.language, [], "time_up")):
                 yield speech
             return
-        if self.ignored == MAX_IGNORED and not self.counter.bill:
+        turn = quick_parse(text)
+        if self.cut and turn and turn.intent == "wait":  # they stopped her to say something: do not talk on
+            session.dispatch(Caption(who="customer", text=text))
+            say = compose(self.counter.language, [], "go_on")
+        elif self.ignored == MAX_IGNORED and not self.counter.bill:
             say = self.engine.what_else(self.counter)
         elif self.cut:
             say = self.engine.reminder(self.counter)
@@ -407,7 +418,7 @@ class KiranaBrain(Brain):
             return  # she has said something else since
         if fin.interrupted and said_after == self.sentences:
             self._cut_off()
-        elif not fin.interrupted and ending in TAKES_YES:
+        if ending in TAKES_YES and heard_the_total(fin.heard, fin.generated):  # people say "haan" as soon as they hear the price
             self.may_confirm_at = time.monotonic()
 
     def _cut_off(self) -> None:

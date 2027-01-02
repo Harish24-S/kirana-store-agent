@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 from loguru import logger
+from voice.brain import heard_the_total
 from test_brain import Clock, call, silence
 from test_engine import MAGGI, lines, run, turn
 
@@ -105,6 +106,20 @@ def test_chatter_that_cuts_her_off():
     call(story)
 
 
+@pytest.mark.parametrize("stop", ["ruko", "रुको रुको", "एक मिनट"])
+def test_stopping_her(stop):
+    """She stops, says only "ji, boliye" and lets them talk. The bill and her question stay."""
+    async def story(c, _):
+        await c.d.barge_in("do maggi dena", wait_for_complete=True, heard_prefix="कुल")
+        await asyncio.sleep(0.05)
+        spoken, shown = await c.say(stop)
+        assert spoken == "जी, बोलिए।" and [p["who"] for a, p in shown] == ["customer", "agent"]
+        assert await c.say(stop) == ("", [])  # she was not talking: it may be for somebody else
+        assert (await c.say("teen kar do"))[0].startswith("मैगी अब तीन हैं") and lines(c.counter) == {MAGGI: 3}
+
+    call(story)
+
+
 def test_chatter_right_after_an_order_does_not_lose_it():
     async def story(c, _):
         real, gate = c.engine.parser.parse, asyncio.Event()
@@ -198,6 +213,25 @@ def test_yes_to_a_question_that_was_not_heard():
         assert c.counter.bill is None
 
     call(story)
+
+
+@pytest.mark.parametrize("heard,confirmed", [("कुल अट्ठाईस", False), ("कुल अट्ठाईस रुपये,", True), ("कुल अट्ठाईस रुपये, पक्का", True)])
+def test_yes_over_the_end_of_her_question(heard, confirmed):
+    """Customers say "haan" as soon as they hear the price, before "pakka kar doon?" is out."""
+    async def story(c, _):
+        await c.d.barge_in("do maggi dena", wait_for_complete=True, heard_prefix=heard)
+        await asyncio.sleep(0.05)
+        reply = (await c.say("haan"))[0]
+        assert (c.counter.bill is None) == confirmed and (reply == ASK) != confirmed
+
+    call(story)
+
+
+def test_heard_the_total():
+    english = "That's eighty-five rupees, shall I confirm?"
+    assert heard_the_total("That's eighty-five rupees,", english) and not heard_the_total("That's eighty", english)
+    no_price = "Shall I try again?"
+    assert heard_the_total(no_price, no_price) and not heard_the_total("Shall I", no_price)
 
 
 def test_yes_after_another_reply():
