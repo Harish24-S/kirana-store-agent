@@ -161,7 +161,7 @@ def test_unknown_item_next_to_a_known_one():
         s = CounterSession(ROHAN)
         t = await turn(engine, s, "ek paneer aur do maggi")
         assert lines(s) == {MAGGI: 2}
-        assert "पनीर हमारे यहाँ नहीं मिलता" in t.say.voice and "Paneer" in t.say.screen and "₹28" in t.say.screen
+        assert "पनीर हम नहीं रखते" in t.say.voice and "Paneer" in t.say.screen and "₹28" in t.say.screen
         s2 = CounterSession(ROHAN)
         t = await turn(engine, s2, "ek paneer dena")
         assert s2.bill is None and "पनीर" in t.say.voice and t.actions == []

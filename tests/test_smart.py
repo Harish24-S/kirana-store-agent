@@ -178,7 +178,7 @@ def test_not_this_but_that():
                ("yeh nahi, amul de do", "Amul Taaza Milk khatam hai. Kul ₹24, pakka kar doon?", "same")),
          [("do maggi dena", None, {MAGGI: 2}), ("yeh nahi, yippee de do", None, {YIPPEE: 2})],
          [("do maggi dena", None, {MAGGI: 2}), ("yeh nahi, ek yippee de do", None, {YIPPEE: 1}),
-          ("yeh nahi, pepsi de do", "Pepsi hamare yahan nahi milta. Kul ₹15, pakka kar doon?", "same")],
+          ("yeh nahi, pepsi de do", "Pepsi hum nahi rakhte, par note kar liya. Kul ₹15, pakka kar doon?", "same")],
          [("yeh nahi, nandini de do", None, {NANDINI: 1})])
 
 
@@ -250,7 +250,7 @@ def test_which_biscuits(pid):
           ("good day de do", None, {MAGGI: 2, GOOD_DAY: 1})],
          [("doodh dikhao", "Mother Dairy Toned Milk aur Nandini Toned Milk hain. Kaun sa doon?", None)],
          [("maggi dikhao", "Haan, Maggi Noodles hai, ₹14. Kitne doon?", None)],
-         [("pepsi dikhao", "Pepsi hamare yahan nahi milta. Aur kuch chahiye?", None)])
+         [("pepsi dikhao", "Pepsi hum nahi rakhte, par note kar liya. Aur kuch chahiye?", None)])
 
     async def story(engine):
         s = await engine.open_session(1)
@@ -264,8 +264,8 @@ def test_everyday_words_are_not_products():
     still_open = "Bill abhi khula hai, kul ₹28. Kuch badalna hai ya pakka kar doon?"
     words = ("mera", "koi", "mujhe kuch chahiye", "मेरा", "कोई", "मुझे कुछ चाहिए", "mera saamaan de do", "kahani sunao", "sab milake", "stock dikhao")
     talk(*([(w, NOT_CLEAR, None)] for w in words), *with_maggi(still_open, *words),
-         [("pepsi de do", "Pepsi hamare yahan nahi milta. Aur kuch chahiye?", None)],
-         [("पेप्सी दे दो", "Pepsi hamare yahan nahi milta. Aur kuch chahiye?", None)],
+         [("pepsi de do", "Pepsi hum nahi rakhte, par note kar liya. Aur kuch chahiye?", None)],
+         [("पेप्सी दे दो", "Pepsi hum nahi rakhte, par note kar liya. Aur kuch chahiye?", None)],
          [("koi biscuit de do", None, {PARLE: 1})],
          [("meri gold de do", None, {"Britannia Marie Gold 250g": 1})])
 

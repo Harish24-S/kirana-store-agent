@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field, field_validator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import llm_budget  # noqa: E402
+from agent.shop_words import DESCRIBING, NEEDS, SPELL, WHAT_IS_THERE, find_absent, last_kind  # noqa: E402
 from common import db  # noqa: E402,F401  (loads .env)
 from common.text import norm, sound_hi, sounds_like  # noqa: E402
 
@@ -77,6 +78,8 @@ class Turn(BaseModel):
                     "another",  # "koi aur doodh dikhao": a different one instead
                     "insist",  # "amul hi chahiye"
                     "price",  # "iska daam kya hai"
+                    "list",  # "kya kya milta hai"
+                    "need",  # "kuch meetha"; the item's `say` is a name in NEEDS
                     "replace"]  # "yeh nahi, nandini de do"; item qty 0 = as many as before
     lang: Literal["hi", "en"] = "hi"
     items: list[Item] = Field(default_factory=list, max_length=30)
@@ -268,6 +271,7 @@ ORDINARY = NOT_ASKING | QUESTION | AROUND | TOOK | {w for ps in (DONE, THANKS, R
                                                     for p in ps for w in p} | _words(
     "har kal parso subah shaam raat din roz abhi baad pehle sunao gaana kahani joke madad help achhe theek bye alvida chalo chalta chalti jaldi der "
     "pata nahin maloom samajh bolna bol raha rahi rahe ho hota hoti hona tum aap tera teri tumhara naam kaisa kaisi kaise aisa waisa sach jhooth "
+    "pehla pehli pahla pahli doosra doosri dusra dusri teesra teesri tisra tisri aakhri first second third पहला पहली दूसरा दूसरी तीसरा तीसरी आखिरी "
     "milake milakar dunga dungi denge stock ready khatam again today tomorrow morning evening know think want need good bye robot computer "
     "मिलाके मिलाकर दूँगा दूँगी स्टॉक रेडी खत्म हर कल परसों सुबह शाम रात दिन रोज़ अभी बाद पहले सुनाओ गाना कहानी मदद अच्छे ठीक बाय अलविदा चलो चलता चलती जल्दी देर पता मालूम समझ बोलना बोल "
     "रहा रही रहे हो होता होती होना तुम आप तेरा तेरी तुम्हारा नाम कैसा कैसी कैसे ऐसा वैसा सच झूठ") - _words("good रोटी")
@@ -280,7 +284,7 @@ STORE = [(topic, _phrases(p)) for topic, p in [
     ("sales", "bikri,sale,sales,kamai,kitna becha,kitna bika,galla,बिक्री,सेल,कमाई,कितना बेचा,कितना बिका,गल्ला"),
 ]]
 ENGLISH = _words("any which show i we want need please give me get the and add remove take can could have would like my what how is are make it "
-                 "last time some of two three four five six ten yes no cancel order hello same usual only who when")
+                 "last time some something breakfast sell else what's for with of two three four five six ten yes no cancel order hello same usual only who when")
 HINGLISH = (_words("bhaiya bhai didi behenji bahenji behanji ji haan nahi aur hai hain wala wali woh do teen char chaar paanch ek dena chahiye hata nikal kar de "
                    "ka ki ke ko kya pichli baar liya tha mujhe aadha kilo darjan kitna kitni aaj doodh ande cheeni chawal sabun biskut"))
 
@@ -323,7 +327,7 @@ def _known(word: str) -> str | None:
 
 def romanise(text: str) -> str:
     """Lowercase Roman version of item words: known words from ROMAN (by spelling, then by sound), the rest letter by letter."""
-    return " ".join(w if not DEVANAGARI.search(w) else _known(w) or _letters(w) for w in norm(text).split())
+    return " ".join(w if not DEVANAGARI.search(w) else SPELL.get(w) or _known(w) or _letters(w) for w in norm(text).split())
 
 
 def _letters(word: str) -> str:
@@ -339,7 +343,7 @@ def _letters(word: str) -> str:
 
 def spoken_word(say: str, heard: str) -> str:
     """How to say the customer's own word in Hindi: a known spelling, or the word they said if they spoke Devanagari."""
-    known = {v: k for k, v in reversed(ROMAN.items())}
+    known = {v: k for k, v in reversed([*ROMAN.items(), *SPELL.items()])}
     original = {romanise(w): w for w in norm(heard).split() if DEVANAGARI.search(w)}
     return " ".join(original.get(w) or known.get(w) or w for w in say.split())
 
@@ -401,6 +405,46 @@ def detect_lang(text: str) -> str:
 
 # ---------- step A: no LLM ----------
 
+LIST_ALL = _phrases(WHAT_IS_THERE)
+WITH_TEA = _phrases(next(words for name, _, _, words, _ in NEEDS if name == "tea"))
+NEED = [(name, _phrases(words), alone) for name, _, _, words, alone in NEEDS]
+SOMETHING = _phrases("kuch,something,anything,कुछ")
+AROUND_NEED = _phrases("dikhao,batao,khane ko,khane ka,khane ke liye,peene ke saath,ke liye,mein,accha sa,to eat,khilao,something,anything,for,kuch,koi,kya,loon,loonga,lena,"
+                       "दिखाओ,बताओ,खाने को,खाने का,खाने के लिए,के लिए,के लिये,में,कुछ,कोई,क्या,लूँ,लेना")
+
+
+def _what_is_there(tokens: list[str]) -> Turn | None:
+    """"kya kya milta hai?" and "kuch meetha": they want to hear what there is. None if the sentence names anything else."""
+    chatter = [p for p in CHATTER if p not in TOTAL and p not in DO_YOU and p not in WILL_GET]
+    rest, found = _take(tokens, LIST_ALL)
+    if found and not _left(rest, ASK_AROUND, chatter, CONFIRM, _phrases("aur,sab,aaj,और,सब,आज")):
+        return Turn(intent="list")
+    for name, phrases, alone in NEED:
+        rest, found = _take(tokens, phrases)
+        if found and (alone or _has(tokens, SOMETHING) or name == "tea" and any(w in QUESTION for w in tokens)) \
+                and not any(w in NOT for w in tokens) and not any(_number(w) for w in rest[:-1]) \
+                and not _left(rest, GIVE, ASKING, AROUND_NEED, ASK_AROUND, chatter, CONFIRM):
+            return Turn(intent="need", items=[Item(say=name)])
+    return None
+
+
+def _nothing_to_ask_a_model(text: str, bill_items: list[str]) -> Turn | None:
+    """An order of only things we do not sell ("pepsi aur shampoo de do"), or of one brand of something we do ("monaco biscuit
+    de do"): the rules read those well enough."""
+    turn = _read_items(text, bill_items)
+    if turn.intent not in ("order", "change") or any(i.action != "add" or i.ref or not i.say for i in turn.items):
+        return None
+    for i in turn.items:
+        words = i.say.split()
+        heard = spoken_word(i.say, text).split()
+        if len(heard) != len(words):
+            return None
+        gone, kind = find_absent(words, heard), last_kind(words, heard)
+        named = [w for w in words if w not in DESCRIBING and w not in _ORDINARY_ROMAN]
+        if not (gone and len(named) <= 4 or len(turn.items) == 1 and kind and kind[1] == len(words) and 2 <= len(named) <= 4):
+            return None
+    return turn
+
 def _enough(tokens: list[str]) -> bool:
     """"bas kar do": stop, not yes."""
     return any(w in ("bas", "बस") for w in tokens) and _only(tokens, KAR_DO)
@@ -413,6 +457,9 @@ def quick_parse(text: str, bill_items: list[str] = ()) -> Turn | None:
     while len(tokens) > 2 and tokens[-1] == tokens[-2] and tokens[-1] in ("do", "दो") and tokens[-3] in ("kar", "कर"):
         tokens.pop()  # "haan kar do do": the recogniser doubled the last word. "Make it two" is "do kar do"
     lang = detect_lang(text)
+    if asks := _what_is_there(tokens):
+        asks.lang = lang
+        return asks
     no = [[w] for w in NOT]
     bare_bas = any(w in ("bas", "बस") for w in tokens) and all(w in FILLER or w in NOT for w in _take(tokens, THANKS)[0])
     if bare_bas or _enough(tokens) or _only(tokens, DONE, [*CONFIRM, *THANKS, *no]):  # "haan bas" confirms, "haan bas itna hi" asks once more
@@ -439,7 +486,7 @@ def quick_parse(text: str, bill_items: list[str] = ()) -> Turn | None:
         turn = _read_items(text, bill_items)
         if turn.items and (_has(tokens, WITH_THIS) or any(i.ref == "this" for i in turn.items)):
             return turn
-    return None
+    return _nothing_to_ask_a_model(text, bill_items)
 
 
 def _left(tokens: list[str], *phrases: list[list[str]], drop: set[str] = frozenset()) -> list[str]:
@@ -592,6 +639,35 @@ def offer_answer(text: str) -> Item | None:
     return Item(qty=numbers[0] if numbers else 1, unit=units[0] if units else None, ref=None if numbers else "usual")
 
 
+ORDINALS = [_phrases(p) for p in (
+    "pehla,pehli,pehle,pahla,pahli,first,number one,पहला,पहली,पहले,फर्स्ट", "doosra,doosri,doosre,dusra,dusri,dusre,second,number two,दूसरा,दूसरी,दूसरे,सेकंड",
+    "teesra,teesri,tisra,tisri,third,number three,तीसरा,तीसरी,थर्ड", "aakhri,akhri,aakhiri,last,आखिरी,आख़िरी,लास्ट")]
+
+
+def choice(text: str) -> tuple[int | None, str, Item] | None:
+    """The answer to "Kaun sa doon?": (place in the list or None, the name they said, how many; ref "usual" = no number said).
+    -1 = the last one. None = not a choice: a question, a "nahi", two things, or nothing that names one."""
+    tokens = _tokens(text)
+    if any(w in NOT or w in ("aur", "and", "और") for w in tokens) or any(_has(tokens, p) for p in (ASKING, REMOVE, USUAL, WHICH, WITH_THIS)):
+        return None
+    words = _take(tokens, [*GIVE, *SET, *OFFER_AROUND, *CONFIRM])[0]
+    if len(words) > 1 and words[-1] in ("do", "दो"):
+        words = words[:-1]  # "good day do" = give
+    place = next((i for i, p in enumerate(ORDINALS) if _has(words, p)), None)
+    if place is not None:
+        words = [w for w in _take(words, ORDINALS[place])[0] if w != "one"]  # "the first one"
+    elif _has(tokens, LAST_TIME):
+        return None
+    numbers = [n for w in words if (n := _number(w)) is not None and w not in ("a", "an") and w not in PAV]
+    measure = {i for i in range(1, len(words)) if words[i] in UNITS and _number(words[i - 1]) is not None}  # not the "g" of "parle g"
+    units = [UNITS[words[i]] for i in sorted(measure)]
+    name = [w for i, w in enumerate(words) if (_number(w) is None or w in PAV) and i not in measure and w not in NOISE]
+    if len(numbers) > 1 or len(units) > len(numbers) or numbers and not 0 < numbers[0] <= 1000 or place is None and not name:
+        return None
+    return None if place is None and len(name) > 4 else (
+        -1 if place == 3 else place, " ".join(name), Item(qty=numbers[0] if numbers else 1, unit=units[0] if units else None, ref=None if numbers else "usual"))
+
+
 SAYS_CONFIRM = _words("confirm confirmed pakka कन्फर्म पक्का")
 
 
@@ -630,6 +706,8 @@ def _segments(text: str) -> list[list[str]]:
     for part in re.split(r"[,;+&।?!\n]|\.(?!\d)", text):
         seg: list[str] = []
         tokens = _take(_take(_tokens(part), CHATTER)[0], WITH_THIS)[0]
+        if tea := next((p for p in WITH_TEA if tokens[: len(p)] == p and _has_item(tokens[len(p) :])), None):
+            tokens = tokens[len(tea) :]  # "chai ke saath biscuit de do" is no order for tea
         for w in _take(tokens, THIS_ONE, THIS_)[0]:
             if w in ("aur", "and", "और", "or"):
                 lead = [x for x in seg if x not in NOISE and x not in NOT and x != THIS_ and not any(x == p[0] for p in CONFIRM)]

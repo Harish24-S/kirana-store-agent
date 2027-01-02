@@ -97,6 +97,16 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 
 `voice/brain.py` gives the turn engine a voice through [Voqalize](https://docs.voqalize.com): it speaks each reply, sends the bill and captions to the page as actions, and takes taps on the page as events. After 8 seconds of silence it repeats its open question once (after 4 if noise cut it off), and after a minute it says goodbye. It answers only what is meant for it: other talk in the shop is ignored, and a plain "haan" confirms only right after it asked. A product name that was misheard is asked about, never added. `STT_PATIENCE` (0 to 10) fixes how long it waits through a pause, and `VOICE_ACK=1` turns on Voqalize's own short acknowledgements. The page has no microphone yet. To talk to the agent, fill the three `VOQALIZE_` values in `.env`, run `uv run python voice/run_local.py` and open the agent's Playground in the Voqalize console.
 
+### When the shop does not have it
+
+Customers do not know what the shop sells, so every answer names something. All of this is rules, without an LLM:
+
+- A brand it does not have is never swapped silently: "Monaco biscuit de do" gets "Monaco nahi hai. Parle-G, Good Day aur Marie Gold hain. Kaun sa doon?" A name, "pehla wala", "doosra" or a tap picks one, in the quantity first asked for.
+- "Kya kya milta hai?" lists the categories in stock. "Kuch meetha", "nashte ke liye kuch" or "chai ke saath kuch" get up to three products by name.
+- A common grocery it does not keep (Colgate, shampoo, namak) is written down for the owner, once per customer visit, and the agent says so. Medicine, tobacco and alcohol get a plain no and are not saved.
+
+The database starts with 20 such requests from the last 7 days (Colgate most, then shampoo, then namak). **They are demo data**, made up by `scripts/seed.py`.
+
 ## MCP tools
 
 **inventory**
@@ -107,7 +117,8 @@ Free-tier requests are counted in `agent/llm_budget.py` and stop at `LLM_DAILY_C
 - `get_low_stock`: products at or below reorder level.
 - `get_top_seller`: best-selling in-stock product of a category, for "the one from last time" without a record.
 - `list_products`: names and spoken Hindi names, for speaking and display.
-- `list_catalog`: every product with price and stock, for the web page.
+- `list_catalog`: every product with price and stock, for the web page and for "what do you have?".
+- `note_request`: save a grocery a customer asked for that the shop does not keep.
 
 **billing**
 - `create_draft_bill`: draft bill from `[{product_id, qty}]`; prices come from the DB, and quantities are capped at current stock (`adjusted`).
@@ -172,7 +183,7 @@ To start over, use the gear in the top bar (needs `DEMO_KEY`), or stop the serve
 - The customer picked on the page stands in for the customer's WhatsApp number (in production the number would identify them).
 - Supplier messages are **drafted, never sent**: the owner taps the `wa.me` link, picks the supplier and sends.
 - Prices are tax-inclusive MRP; no GST breakup.
-- All products, customers, suppliers and purchase history are seeded demo data (`scripts/seed.py`).
+- All products, customers, suppliers, purchase history and requests for things the shop does not keep are seeded demo data (`scripts/seed.py`).
 - Walk-ins share one "Walk-in" customer record and get no personalised memory.
 
 ## Tools & resources declaration

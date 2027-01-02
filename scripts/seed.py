@@ -71,42 +71,42 @@ PRODUCTS = [
     ("Harvest Gold Brown Bread 400g", "Harvest Gold", "bread", "loaf", 50, 4, 3, 15, 2, "brown bread,atta bread,bread,double roti"),
 ]
 
-# Hindi for every product: (Devanagari aliases, how the agent says it). Keys = names in PRODUCTS.
+# For every product: (Devanagari aliases, how the agent says it in Hindi, what people call it, for a short list on the screen). Keys = names in PRODUCTS.
 HINDI = {
-    "Maggi 2-Minute Noodles 70g": ("मैगी,मेगी,मग्गी,मैग्गी,मैगी मसाला,मसाला मैगी,नूडल्स,नूडल", "मैगी"),
-    "Yippee Magic Masala Noodles 70g": ("यिप्पी,यिपी,नूडल्स,नूडल", "यिप्पी नूडल्स"),
-    "Top Ramen Curry Noodles 70g": ("टॉप रेमन,टॉप रामेन,रेमन,नूडल्स,नूडल", "टॉप रेमन"),
-    "Amul Taaza Milk 500ml": ("अमूल,अमुल,अमूल दूध,अमूल ताज़ा,दूध,मिल्क", "अमूल दूध"),
-    "Mother Dairy Toned Milk 500ml": ("मदर डेयरी,मदर डेरी,दूध,मिल्क", "मदर डेयरी दूध"),
-    "Nandini Toned Milk 500ml": ("नंदिनी,दूध,मिल्क", "नंदिनी दूध"),
-    "Parle-G Biscuits 80g": ("पारले जी,पार्ले जी,पारलेजी,बिस्किट,बिस्कुट", "पारले जी"),
-    "Britannia Good Day Cashew 75g": ("गुड डे,गुडडे,ब्रिटानिया,काजू बिस्किट,बिस्किट,बिस्कुट", "गुड डे"),
-    "Britannia Marie Gold 250g": ("मैरी गोल्ड,मारी गोल्ड,मैरी,मारी,ब्रिटानिया,बिस्किट,बिस्कुट", "मैरी गोल्ड"),
-    "Britannia Bourbon 150g": ("बॉर्बन,बोरबन,ब्रिटानिया,चॉकलेट बिस्किट,बिस्किट,बिस्कुट", "बॉर्बन"),
-    "India Gate Basmati Rice 1kg": ("इंडिया गेट,बासमती,चावल,राइस", "बासमती चावल"),
-    "Sona Masoori Rice 5kg": ("सोना मसूरी,चावल,राइस", "सोना मसूरी चावल"),
-    "Aashirvaad Whole Wheat Atta 5kg": ("आशीर्वाद,गेहूँ,आटा", "आशीर्वाद आटा"),
-    "Pillsbury Chakki Fresh Atta 5kg": ("पिल्सबरी,चक्की आटा,आटा", "पिल्सबरी आटा"),
-    "Toor Dal 1kg": ("तूर,तुअर,अरहर,दाल", "अरहर दाल"),
-    "Moong Dal 1kg": ("मूंग,मूँग दाल,दाल", "मूंग दाल"),
-    "Chana Dal 1kg": ("चना,चना दाल,दाल", "चना दाल"),
-    "Fortune Sunflower Oil 1L": ("फॉर्च्यून,सनफ्लावर,सूरजमुखी,रिफाइंड,तेल,ऑयल", "फॉर्च्यून तेल"),
-    "Saffola Gold Oil 1L": ("सफोला,तेल,ऑयल", "सफोला तेल"),
-    "Dhara Kachi Ghani Mustard Oil 1L": ("धारा,सरसों,सरसों का तेल,कच्ची घानी,तेल,ऑयल", "सरसों का तेल"),
-    "Tata Tea Premium 250g": ("टाटा,टाटा टी,टाटा चाय,चाय पत्ती,चाय,पत्ती,चायपत्ती", "टाटा चाय"),
-    "Red Label Tea 250g": ("रेड लेबल,चाय पत्ती,चाय,पत्ती,चायपत्ती", "रेड लेबल चाय"),
-    "Sugar Loose 1kg": ("चीनी,शक्कर,खुली चीनी", "चीनी"),
-    "Madhur Refined Sugar 1kg": ("मधुर,चीनी,शक्कर", "मधुर चीनी"),
-    "Lux Soap 100g": ("लक्स,साबुन,सोप", "लक्स साबुन"),
-    "Dettol Original Soap 125g": ("डेटॉल,डिटॉल,साबुन,सोप", "डेटॉल साबुन"),
-    "Lifebuoy Soap 100g": ("लाइफबॉय,लाइफ बॉय,साबुन,सोप", "लाइफबॉय साबुन"),
-    "Lay's Magic Masala 52g": ("लेज़,लेस,चिप्स,नमकीन", "लेज़ चिप्स"),
-    "Kurkure Masala Munch 75g": ("कुरकुरे,नमकीन", "कुरकुरे"),
-    "Haldiram's Aloo Bhujia 200g": ("हल्दीराम,भुजिया,आलू भुजिया,नमकीन", "आलू भुजिया"),
-    "Farm Eggs (6 pcs)": ("अंडा,अंडे,एग", "छह अंडे का पैकेट"),
-    "Farm Eggs Tray (30 pcs)": ("अंडा ट्रे,अंडे की ट्रे,अंडा,अंडे,एग", "अंडे की ट्रे"),
-    "Modern White Bread 400g": ("ब्रेड,डबल रोटी,पाव,मॉडर्न", "ब्रेड"),
-    "Harvest Gold Brown Bread 400g": ("ब्राउन ब्रेड,ब्रेड,डबल रोटी", "ब्राउन ब्रेड"),
+    "Maggi 2-Minute Noodles 70g": ("मैगी,मेगी,मग्गी,मैग्गी,मैगी मसाला,मसाला मैगी,नूडल्स,नूडल", "मैगी", "Maggi"),
+    "Yippee Magic Masala Noodles 70g": ("यिप्पी,यिपी,नूडल्स,नूडल", "यिप्पी नूडल्स", "Yippee"),
+    "Top Ramen Curry Noodles 70g": ("टॉप रेमन,टॉप रामेन,रेमन,नूडल्स,नूडल", "टॉप रेमन", "Top Ramen"),
+    "Amul Taaza Milk 500ml": ("अमूल,अमुल,अमूल दूध,अमूल ताज़ा,दूध,मिल्क", "अमूल दूध", "Amul"),
+    "Mother Dairy Toned Milk 500ml": ("मदर डेयरी,मदर डेरी,दूध,मिल्क", "मदर डेयरी दूध", "Mother Dairy"),
+    "Nandini Toned Milk 500ml": ("नंदिनी,दूध,मिल्क", "नंदिनी दूध", "Nandini"),
+    "Parle-G Biscuits 80g": ("पारले जी,पार्ले जी,पारलेजी,बिस्किट,बिस्कुट", "पारले जी", "Parle-G"),
+    "Britannia Good Day Cashew 75g": ("गुड डे,गुडडे,ब्रिटानिया,काजू बिस्किट,बिस्किट,बिस्कुट", "गुड डे", "Good Day"),
+    "Britannia Marie Gold 250g": ("मैरी गोल्ड,मारी गोल्ड,मैरी,मारी,ब्रिटानिया,बिस्किट,बिस्कुट", "मैरी गोल्ड", "Marie Gold"),
+    "Britannia Bourbon 150g": ("बॉर्बन,बोरबन,ब्रिटानिया,चॉकलेट बिस्किट,बिस्किट,बिस्कुट", "बॉर्बन", "Bourbon"),
+    "India Gate Basmati Rice 1kg": ("इंडिया गेट,बासमती,चावल,राइस", "बासमती चावल", "India Gate Basmati"),
+    "Sona Masoori Rice 5kg": ("सोना मसूरी,चावल,राइस", "सोना मसूरी चावल", "Sona Masoori"),
+    "Aashirvaad Whole Wheat Atta 5kg": ("आशीर्वाद,गेहूँ,आटा", "आशीर्वाद आटा", "Aashirvaad"),
+    "Pillsbury Chakki Fresh Atta 5kg": ("पिल्सबरी,चक्की आटा,आटा", "पिल्सबरी आटा", "Pillsbury"),
+    "Toor Dal 1kg": ("तूर,तुअर,अरहर,दाल", "अरहर दाल", "Toor Dal"),
+    "Moong Dal 1kg": ("मूंग,मूँग दाल,दाल", "मूंग दाल", "Moong Dal"),
+    "Chana Dal 1kg": ("चना,चना दाल,दाल", "चना दाल", "Chana Dal"),
+    "Fortune Sunflower Oil 1L": ("फॉर्च्यून,सनफ्लावर,सूरजमुखी,रिफाइंड,तेल,ऑयल", "फॉर्च्यून तेल", "Fortune"),
+    "Saffola Gold Oil 1L": ("सफोला,तेल,ऑयल", "सफोला तेल", "Saffola"),
+    "Dhara Kachi Ghani Mustard Oil 1L": ("धारा,सरसों,सरसों का तेल,कच्ची घानी,तेल,ऑयल", "सरसों का तेल", "Dhara Sarson"),
+    "Tata Tea Premium 250g": ("टाटा,टाटा टी,टाटा चाय,चाय पत्ती,चाय,पत्ती,चायपत्ती", "टाटा चाय", "Tata Tea"),
+    "Red Label Tea 250g": ("रेड लेबल,चाय पत्ती,चाय,पत्ती,चायपत्ती", "रेड लेबल चाय", "Red Label"),
+    "Sugar Loose 1kg": ("चीनी,शक्कर,खुली चीनी", "चीनी", "Sugar"),
+    "Madhur Refined Sugar 1kg": ("मधुर,चीनी,शक्कर", "मधुर चीनी", "Madhur Sugar"),
+    "Lux Soap 100g": ("लक्स,साबुन,सोप", "लक्स साबुन", "Lux"),
+    "Dettol Original Soap 125g": ("डेटॉल,डिटॉल,साबुन,सोप", "डेटॉल साबुन", "Dettol"),
+    "Lifebuoy Soap 100g": ("लाइफबॉय,लाइफ बॉय,साबुन,सोप", "लाइफबॉय साबुन", "Lifebuoy"),
+    "Lay's Magic Masala 52g": ("लेज़,लेस,चिप्स,नमकीन", "लेज़ चिप्स", "Lay's"),
+    "Kurkure Masala Munch 75g": ("कुरकुरे,नमकीन", "कुरकुरे", "Kurkure"),
+    "Haldiram's Aloo Bhujia 200g": ("हल्दीराम,भुजिया,आलू भुजिया,नमकीन", "आलू भुजिया", "Aloo Bhujia"),
+    "Farm Eggs (6 pcs)": ("अंडा,अंडे,एग", "छह अंडे का पैकेट", "Farm Eggs"),
+    "Farm Eggs Tray (30 pcs)": ("अंडा ट्रे,अंडे की ट्रे,अंडा,अंडे,एग", "अंडे की ट्रे", "Egg Tray"),
+    "Modern White Bread 400g": ("ब्रेड,डबल रोटी,पाव,मॉडर्न", "ब्रेड", "Modern Bread"),
+    "Harvest Gold Brown Bread 400g": ("ब्राउन ब्रेड,ब्रेड,डबल रोटी", "ब्राउन ब्रेड", "Brown Bread"),
 }
 
 CUSTOMERS = [
@@ -201,6 +201,17 @@ def missed_demand(now: datetime) -> list[tuple[str, str, datetime]]:
     return out
 
 
+REQUESTED = {"colgate": 7, "shampoo": 4, "namak": 3, "pepsi": 2, "paneer": 1, "ghee": 1, "butter": 1, "surf excel": 1}
+
+
+def requested_items(now: datetime) -> list[tuple[str, int | None, datetime]]:
+    """(name, customer_id, when): groceries we do not keep that customers asked for in the last 7 days. Demo data."""
+    rng = random.Random(11)
+    out = [(name, rng.choice([None, None, None, 2, 4, 6]), now - timedelta(days=rng.randint(0, 6), hours=rng.randint(0, 8), minutes=rng.randint(1, 59)))
+           for name, count in REQUESTED.items() for _ in range(count)]
+    return sorted(out, key=lambda r: r[2])
+
+
 def seed(reset: bool = False) -> None:
     conn = get_conn()
     if reset:
@@ -212,8 +223,8 @@ def seed(reset: bool = False) -> None:
 
     conn.executemany("INSERT INTO suppliers VALUES (?,?,?,?)", SUPPLIERS)
     conn.executemany(
-        "INSERT INTO products (name, brand, category, unit, price, stock, reorder_level, reorder_qty, supplier_id, aliases, aliases_hi, spoken_hi)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO products (name, brand, category, unit, price, stock, reorder_level, reorder_qty, supplier_id, aliases, aliases_hi, spoken_hi, call_name)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [(*p, *HINDI[p[0]]) for p in PRODUCTS],
     )
     conn.executemany("INSERT INTO customers (id, name, phone, notes, spoken_hi) VALUES (?,?,?,?,?)", CUSTOMERS)
@@ -239,6 +250,8 @@ def seed(reset: bool = False) -> None:
         "INSERT INTO missed_demand (customer_id, product_id, substitute_id, created_at) VALUES (NULL, ?, ?, ?)",
         [(products[a]["id"], products[b]["id"], w.strftime("%Y-%m-%d %H:%M:%S")) for a, b, w in missed_demand(datetime.now())],
     )
+    conn.executemany("INSERT INTO requested_items (name, customer_id, created_at) VALUES (?, ?, ?)",
+                     [(name, c, w.strftime("%Y-%m-%d %H:%M:%S")) for name, c, w in requested_items(datetime.now())])
     conn.commit()
     summary(conn)
     conn.close()
@@ -247,7 +260,7 @@ def seed(reset: bool = False) -> None:
 def summary(conn) -> None:
     q = lambda sql: conn.execute(sql).fetchall()  # noqa: E731
     print(f"DB: {db_path()}")
-    for t in ["suppliers", "products", "customers", "bills", "purchases", "reorder_drafts", "missed_demand"]:
+    for t in ["suppliers", "products", "customers", "bills", "purchases", "reorder_drafts", "missed_demand", "requested_items"]:
         print(f"  {t:15} {q(f'SELECT COUNT(*) AS n FROM {t}')[0]['n']}")
     print("Categories:", ", ".join(r["category"] for r in q("SELECT DISTINCT category FROM products ORDER BY category")))
     print("Out of stock:", [r["name"] for r in q("SELECT name FROM products WHERE stock = 0")])

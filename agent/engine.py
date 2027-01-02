@@ -38,8 +38,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent import listening  # noqa: E402
 from agent.mcp_client import SERVER_FILES, connect, result_text  # noqa: E402
-from agent.parser import Item, Parser, ParseResult, Turn, _number, _tokens, offer_answer, romanise, says_confirm, spoken_word, without_chatter  # noqa: E402
-from agent.phrases import Heard, N, Name, Names, P, Rs, Say, Wali, compose, short_name  # noqa: E402
+from agent.parser import (Item, NOISE, ORDINARY, Parser, ParseResult, Turn, _number, _tokens, choice, offer_answer, romanise, says_confirm,  # noqa: E402
+                          spoken_word, without_chatter)
+from agent.phrases import Called, Heard, Kinds, N, Name, Names, P, Rs, Say, Wali, Words, compose, short_name  # noqa: E402
+from agent.shop_words import DESCRIBING, KINDS, NEEDS, find_absent, last_kind  # noqa: E402
 from common.text import norm  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -83,12 +85,15 @@ class CounterSession:
     this: int | None = None  # what "yeh" refers to: the product touched or mentioned last, also if it is not on the bill
     # What the last reply offered; the next "haan" takes it. Each is {product_id, name} and maybe: tag; qty (packs they usually
     # take); swap_for (the out-of-stock product it stands in for); replaces (the product on the bill it takes the place of);
-    # keep (it is on the bill already: "no" removes it); choose (one of several: "haan" is not an answer); action ("set": make it qty).
+    # keep (it is on the bill already: "no" removes it); choose (one of several: "haan" is not an answer); action ("set": make it qty);
+    # kind (with choose: stands for its whole category, "Doodh, bread ya biscuit chahiye?", so a name is an ordinary order).
     offer: list[dict] = field(default_factory=list)
     question: Say | None = None  # what she asked last, if it was not "shall I confirm?"
     last_say: Say | None = None  # for "phir se bolo"
     weekly: dict | None = None  # {product_id, name, qty, weekday}: what they buy on the same day every week
     refused: set[int] = field(default_factory=set)  # products turned down for another one; never suggested again for this bill
+    noes: int = 0  # replies in a row that were only "we don't have that"
+    noted: set[str] = field(default_factory=set)  # groceries we do not keep that are written down already for this session
     last_order: dict | None = None  # payload of the last order_confirmed
     last_parse: ParseResult | None = None
     last_turn: dict | None = None  # {text, kind, before, heard}: see STOPPING HALFWAY
@@ -103,7 +108,7 @@ class CounterSession:
 
     def snapshot(self) -> dict:
         return {"qtys": self.qtys(), "tags": dict(self.tags), "swaps": dict(self.swaps), "last_product": self.last_product,
-                "this": self.this, "offer": self.offer, "question": self.question, "refused": set(self.refused)}
+                "this": self.this, "offer": self.offer, "question": self.question, "refused": set(self.refused), "noes": self.noes}
 
     def heard_language(self, lang: str) -> None:
         self.other_language = self.other_language + 1 if lang != self.language else 0
@@ -439,6 +444,7 @@ class StoreEngine:
                     s.this = None
                     s.usual, s.weekly, s.last_order, s.last_turn = None, None, None, None
                     s.offer, s.question, s.last_say, s.refused = [], None, None, set()
+                    s.noes, s.noted = 0, set()
                     _deliver(s, Show("bill_updated", {"bill": None}), lambda event: None)
             self.products = {p["product_id"]: p for p in (await self._need("inventory", "list_products", {}))["products"]}
         finally:
@@ -451,6 +457,8 @@ class StoreEngine:
         """Voice only: False for what people in the shop say to each other. Rules and the product search; changes nothing and
         shows nothing. In doubt it is True: a missed order is worse than an answer to chatter."""
         if s.offer and offer_answer(text):
+            return True
+        if s.offer and s.offer[0].get("choose") and (picked := choice(text)) and picked[0] is not None:  # "doosra wala"
             return True
         answer = listening.judge(text, [l["name"] for l in s.bill["lines"]] if s.bill else [])
         if isinstance(answer, bool):
@@ -502,6 +510,8 @@ class StoreEngine:
                 names = [l["name"] for l in session.bill["lines"]] if session.bill else []
                 offer = self._open_offer(session, text)
                 answer = offer_answer(text) if offer else None
+                if offer and not answer and offer[0].get("choose"):
+                    answer, offer = await self._choice(session, text, offer)
                 if answer:
                     parsed = ParseResult(Turn(intent="order" if answer.qty else "other", lang=session.language), "rules")
                 else:
@@ -516,6 +526,7 @@ class StoreEngine:
                 may_confirm = may_confirm or says_confirm(text) or redo and session.last_turn["may_confirm"]
                 session.last_turn = state["turn"] = {"text": text, "kind": kind, "before": before, "heard": False, "may_confirm": may_confirm}
                 session.offer, session.question = [], None  # any other sentence ends it
+                session.noes = before["noes"] if parsed.turn.intent in ("repeat", "wait") and not answer else 0
                 _turn.set(_Turn(session, emit, redo))
                 try:
                     if answer and not (session.bill and session.bill["status"] == "confirmed"):
@@ -590,6 +601,10 @@ class StoreEngine:
             emit(compose(s.language, notes, self._total_ask(s)))
         elif turn.intent == "recall":
             await self._recall(s, emit)
+        elif turn.intent == "list":
+            emit(compose(s.language, [], self._list(s, await self._in_stock(s))))
+        elif turn.intent == "need" and turn.items:
+            await self._need_something(s, turn.items[0].say, emit)
         elif turn.intent == "browse" and items:
             await self._browse(s, items[0], emit)
         elif turn.intent == "another":
@@ -629,12 +644,17 @@ class StoreEngine:
         offer: dict[int, dict] = {}
         ending: tuple[str, dict] | str = "offer_these"
         unclear: list[dict] = []
+        absent: list[dict] = []
+        brands: list[tuple[Item, dict]] = []
         for item, f in zip(items, found):
+            if f.get("absent"):
+                absent.append(f["absent"])
+                continue
+            if f.get("brand"):
+                brands.append((self._said(item, s.last_turn["text"]), f["brand"]))
+                continue
             if near := f.get("near"):
                 unclear.append(self._near_offer(near, item, self._said(item, s.last_turn["text"])))
-                continue
-            if f["product_id"] is None:
-                notes.append(("not_sold", {"a": Heard(item.say, spoken_word(item.say, s.last_turn["text"]))}))
                 continue
             product = P(self._product(f["product_id"], f["name"]))
             s.this = f["product_id"]
@@ -659,10 +679,25 @@ class StoreEngine:
                     notes.append(("have", {"a": product, "price": price}))
             offer[f["product_id"]] = {k: f[k] for k in ("product_id", "name", "tag") if k in f} | (
                 {"swap_for": old["product_id"]} if old else {})
+        gone_notes, gone_ending = await self._absent(s, absent, alone=len(absent) == len(items))
+        notes += gone_notes
+        if brands:
+            notes, other = await self._other_brands(s, brands, notes, emit, asked=True, also=list(offer.values()), unclear=bool(unclear))
+            if other:
+                say = compose(s.language, notes, other)
+                s.question = say if s.offer else None
+                emit(say)
+                return
         if unclear:  # ask about that one first; the price of the other has been said
             emit(compose(s.language, notes, self._did_you_mean(s, unclear)))
             return
         s.offer = list(offer.values())
+        if not offer and gone_ending:
+            s.offer = gone_ending[2]
+            say = compose(s.language, notes, gone_ending[:2])
+            s.question = say if s.offer else None
+            emit(say)
+            return
         say = compose(s.language, notes, ending if offer else self._total_ask(s))
         s.question = say if offer else None
         emit(say)
@@ -696,6 +731,146 @@ class StoreEngine:
         say = compose(s.language, [names], "offer_same" if s.offer else self._total_ask(s))
         s.question = say if s.offer else None
         emit(say)
+
+    # ---------- what we have, and what we do not ----------
+
+    async def _in_stock(self, s: CounterSession) -> dict[str, list[dict]]:
+        """Category -> its products in stock, this customer's usual one first."""
+        await self._load_history(s)
+        out: dict[str, list[dict]] = {}
+        for p in (await self._need("inventory", "list_catalog", {}))["products"]:
+            if p["stock"] > 0:
+                out.setdefault(p["category"], []).append(p)
+        for kind in out.values():
+            kind.sort(key=lambda p: -sum(any(x["product_id"] == p["product_id"] for x in v["items"]) for v in s.visits))
+        return out
+
+    @staticmethod
+    def _by_kind(stock: dict[str, list[dict]], kinds: list[str]) -> list[dict]:
+        """Offers that stand for a whole category, so that "haan" gets "which one?" and never confirms the bill."""
+        return [{"product_id": stock[k][0]["product_id"], "name": stock[k][0]["name"], "choose": True, "kind": True} for k in kinds]
+
+    def _list(self, s: CounterSession, stock: dict[str, list[dict]]) -> tuple[str, dict] | str:
+        """"Doodh, bread, ande ... hai. Kya doon?": up to 9 categories that are in stock."""
+        kinds = [k for k in KINDS if k in stock][:9]
+        if not kinds:
+            return "what_else"
+        s.offer, ending = self._by_kind(stock, kinds), ("we_have", {"kinds": Kinds(kinds)})
+        s.question = compose(s.language, [], ending)
+        return ending
+
+    def _focus(self, offers: list[dict], emit) -> None:
+        for o in offers:
+            emit(Show("item_focus", {"product_id": o["product_id"], "state": "found"}))
+
+    async def _need_something(self, s: CounterSession, name: str, emit) -> None:
+        """"kuch meetha", "nashte ke liye kuch": up to 3 by name. Never touches the bill."""
+        _, kinds, each, *_ = next(n for n in NEEDS if n[0] == name)
+        stock = await self._in_stock(s)
+        there = [p for k in kinds for p in stock.get(k, [])[:each]][:3]
+        if not there:
+            emit(compose(s.language, [], self._list(s, stock)))
+            return
+        s.offer = [{"product_id": p["product_id"], "name": p["name"], "choose": len(there) > 1} for p in there]
+        self._focus(s.offer, emit)
+        if len(there) == 1:
+            ending = ("offer", {"a": P(self._product(there[0]["product_id"])), "price": Rs(round(there[0]["price"]))})
+        else:
+            ending = ("which_called", {"called": Names([self._product(p["product_id"]) for p in there], called=True)})
+        s.question = compose(s.language, [], ending)
+        emit(s.question)
+
+    async def _other_brands(self, s: CounterSession, wanted: list[tuple[Item, dict]], notes: list, emit, asked: bool = False,
+                            also: list[dict] = (), unclear: bool = False, replaces: int | None = None) -> tuple[list, tuple[str, dict] | None]:
+        """"Monaco nahi hai. Parle-G, Good Day aur Marie Gold hain. Kaun sa doon?" Offers up to 3, in the quantity they asked for.
+        Returns (notes, ending); no ending if there is nothing to offer, or something else is asked first. also = products that
+        are offered anyway."""
+        stock = await self._in_stock(s)
+        names = list({b["heard"].roman: b["heard"] for _, b in wanted}.values())
+        many = len(names) > 1
+        gone = ("none_of", {"many": Words(names)}) if many else ("brand_gone", {"a": names[0]})
+        here = [[p for p in stock.get(b["kind"], []) if p["product_id"] != replaces] for _, b in wanted]
+        places = sorted((place, i) for i, products in enumerate(here) for place in range(len(products)))[:3]  # a first one of each, then the second
+        chosen = {}
+        for place, i in sorted(places, key=lambda x: (x[1], x[0])):
+            chosen.setdefault(here[i][place]["product_id"], (here[i][place], wanted[i][0]))
+        if unclear or not chosen:
+            return [*notes, gone], None
+        single = len(chosen) + len(also) == 1
+        more = {"replaces": replaces} if replaces is not None else {}
+        s.offer = [self._near_offer(p, item, item, choose=not single, **more) for p, item in chosen.values()] + [{**o, "choose": True} for o in also]
+        self._focus(s.offer[: len(chosen)], emit)
+        products = [self._product(pid) for pid in chosen]
+        values = {"many": Words(names)} if many else {"a": names[0]}
+        if len(chosen) == 1 and single and not notes:
+            return notes, ("one_brands" if many else "one_brand", {**values, "one": Called(products[0]), "price": Rs(round(next(iter(chosen.values()))[0]["price"]))})
+        if len(chosen) == 1 and single:
+            return [*notes, gone], ("offer_next", {"b": P(products[0]), "price": Rs(round(next(iter(chosen.values()))[0]["price"]))})
+        if notes:  # the first sentence is taken
+            return [*notes, gone], ("pick_one", {"called": Names([*products, *(self._product(o["product_id"]) for o in also)], called=True)})
+        key = ("brands_asked" if many else "brand_asked") if asked else "other_brands" if many else "other_brand"
+        return notes, (key, {**values, "called": Names(products, called=True)})
+
+    async def _absent(self, s: CounterSession, things: list[dict], alone: bool) -> tuple[list, tuple[str, dict, list[dict]] | None]:
+        """What to say about things we do not sell, and the groceries among them written down for the owner. alone = the sentence
+        was about nothing else. Returns (notes, None) or ([], (key, values, offers)) for a whole reply."""
+        if not things:
+            return [], None
+        saved = [t["sort"] == "grocery" and await self._write_down(s, t["name"]) for t in things]
+        names = list({t["heard"].roman: t["heard"] for t in things}.values())
+        sort, heard = things[0]["sort"], names[0]
+        if alone:
+            s.noes = s.last_turn["before"]["noes"] + 1
+        if all(t["sort"] == "private" for t in things):
+            return ([], ("not_kept_private", {}, [])) if alone else ([("this_not_kept", {})], None)
+        if alone and s.noes > 1:  # the same line again helps nobody
+            s.noes = 0
+            ending = self._list(s, await self._in_stock(s))
+            return [], (*((ending, {}) if isinstance(ending, str) else ending), s.offer)
+        if len(names) > 1:
+            return ([], ("none_of_them", {"many": Words(names)}, [])) if alone and not s.bill else ([("none_of", {"many": Words(names)})], None)
+        if sort == "never" and alone:
+            stock = await self._in_stock(s)
+            kinds = [k for k in ("milk", "bread", "biscuit", *KINDS) if k in stock]
+            kinds = list(dict.fromkeys(kinds))[:3]
+            if kinds:
+                return [], ("only_grocery", {"kinds": Kinds(kinds, either=True)}, self._by_kind(stock, kinds))
+        return [("noted" if saved[0] else "not_kept" if sort == "grocery" else "not_sold", {"a": heard})], None
+
+    async def _write_down(self, s: CounterSession, name: str) -> bool:
+        """True if the request is saved, now or earlier in this session. She says so only then."""
+        if name not in s.noted:
+            out = await self.call("inventory", "note_request", {"name": name, "customer_id": s.customer.get("id")})
+            if not out.get("ok"):
+                return False
+            s.noted.add(name)
+        return True
+
+    async def _choice(self, s: CounterSession, text: str, offer: list[dict]) -> tuple[Item | None, list[dict]]:
+        """"Kaun sa doon?" - "good day", "doosra", "pehla wala do de do": (the answer, the one they chose). (None, offer) if the
+        sentence is about something else."""
+        picked = choice(text)
+        if not picked or offer[0].get("kind"):
+            return None, offer
+        place, name, answer = picked
+        here = offer
+        if name:
+            before = _turn.set(_Turn(s, lambda event: None))  # in the trace, but not on the page
+            try:
+                found = await self._need("inventory", "search_products", {"query": name, "limit": 10})
+            finally:
+                _turn.reset(before)
+            best = [m["product_id"] for m in found["matches"] if m["score"] == found["matches"][0]["score"]] if not found.get("unknown") else []
+            here = [o for o in offer if o["product_id"] in best]
+        if place is None:
+            one = here[0] if len(here) == 1 else None
+        elif name and not here:  # "doosra doodh" when biscuits were offered
+            return None, offer
+        elif place >= len(offer):  # there is no third one: "which one?" again
+            return answer, offer
+        else:
+            one = offer[place]
+        return (answer, [{k: v for k, v in one.items() if k != "choose"}]) if one else (None, offer)
 
     # ---------- a misheard name ----------
 
@@ -842,7 +1017,16 @@ class StoreEngine:
                 offer = self._near_offer(near, item.model_copy(update={"qty": item.qty or target[line]}), self._said(item, text), **more)
                 emit(compose(s.language, [], self._did_you_mean(s, [offer])))
                 return
-            emit(compose(s.language, [("not_sold", {"a": Heard(item.say, spoken_word(item.say, text))})], self._total_ask(s)))
+            if f.get("brand"):  # "yeh nahi, monaco biscuit de do": the one they choose takes its place
+                line = next((p for p in reversed(target) if self._product(p).get("category") == f["brand"]["kind"]), line)
+                counted = self._said(item.model_copy(update={"qty": item.qty or target[line], "unit": item.unit if item.qty else "pack"}), text)
+                notes, ending = await self._other_brands(s, [(counted, f["brand"])], [], emit, replaces=line)
+                say = compose(s.language, notes, ending or self._total_ask(s))
+                s.question = say if s.offer else None
+                emit(say)
+                return
+            notes, _ = await self._absent(s, [f["absent"]], alone=False)
+            emit(compose(s.language, notes, self._total_ask(s)))
             return
         kind = self._product(f["product_id"]).get("category")
         if self._product(line).get("category") != kind:
@@ -909,6 +1093,8 @@ class StoreEngine:
         notes: list[tuple[str, dict]] = []
         ask = None  # a question that replaces "shall I confirm?"
         unclear: list[dict] = []  # misheard names: asked about, never added
+        absent: list[dict] = []
+        brands: list[tuple[Item, dict]] = []  # a brand we do not have, of a kind we do
         turned_down = None  # (product, how many, what it stood in for) if all they said is "mother dairy nahi chahiye"
 
         items = [self._said(i, text) for i in items]
@@ -925,9 +1111,15 @@ class StoreEngine:
             if near := f.get("near"):
                 unclear.append(self._near_offer(near, item, item))
                 continue
+            if f.get("absent"):
+                absent.append(f["absent"])
+                continue
+            if f.get("brand"):
+                brands.append((item, f["brand"]))
+                continue
             heard = Heard(item.say, spoken_word(item.say, text))
             if f["product_id"] is None:
-                notes.append(("not_on_bill" if item.action == "remove" else "not_sold", {"a": heard}))
+                notes.append(("not_on_bill", {"a": heard}))
                 continue
             pid = s.this = f["product_id"]
             product = self._product(pid, f.get("name", ""))
@@ -977,6 +1169,8 @@ class StoreEngine:
             s.refused.discard(pid)  # they want it after all
 
         limited = await self._save(s, target, emit)
+        gone_notes, gone_ending = await self._absent(s, absent, alone=len(absent) == len(items))
+        notes += gone_notes
         given = {a["product_id"]: a["given"] for a in limited}
         notes = [n for n in notes if not (n[0] == "set" and given.get(n[1]["a"].product["product_id"]) is not None)]
         notes += self._limit_notes(limited)
@@ -985,6 +1179,13 @@ class StoreEngine:
         else:
             ending = ask or ("no_usual" if no_usual and not notes else "bill_empty" if changing else
                              "no_bill" if notes and notes[0][0] == "not_on_bill" else "anything_else" if notes else "other")
+        if gone_ending:
+            ending, s.offer = gone_ending[:2], gone_ending[2]
+            s.question = compose(s.language, [], ending) if s.offer else None
+        if brands:
+            notes, other = await self._other_brands(s, brands, notes, emit, unclear=bool(unclear))
+            ending = other or ("anything_else" if ending == "other" else ending)
+            s.question = compose(s.language, [], ending) if s.offer else None
         if unclear:
             ending = self._did_you_mean(s, unclear)
         if ending == "no_bill":
@@ -1029,9 +1230,10 @@ class StoreEngine:
         return out, nothing
 
     async def _find(self, s: CounterSession, item: Item, on_bill: dict[int, int]) -> dict:
-        """Which product an item means. Returns {product_id, name} (None = not sold here, or not on the bill) plus
+        """Which product an item means. Returns {product_id, name} (None = not on the bill, or with one of absent, brand, near, ask) plus
         price (if the product was searched for),
-        instead_of (the out-of-stock product it replaces), gone, no_record, tag, ask or near (not found, but it sounds like this one)."""
+        instead_of (the out-of-stock product it replaces), gone, no_record, tag, ask, near (not found, but it sounds like this one),
+        absent ({sort, name, heard}: we do not sell it) or brand ({heard, kind}: a brand we do not have, of a category we do)."""
         if item.ref == "this":  # "yeh do de do"
             pid = self._this(s)
             if pid is None:
@@ -1050,11 +1252,25 @@ class StoreEngine:
             self.call("customer_memory", "get_last_purchased", {"customer_id": s.customer["id"], "category": item.say})
             if history else asyncio.sleep(0, {}),
         )
-        matches, near = search["matches"], search.get("near")
         original = spoken_word(item.say, s.last_turn["text"]) if s.last_turn else item.say
-        if not matches and original != item.say:  # the parser's spelling is unknown: search what was really heard
-            search = await self._need("inventory", "search_products", {"query": original, "limit": 10})
-            matches, near = search["matches"], search.get("near") or near
+        want = self._read(item.say, original)
+        matches, near, kind = search["matches"], search.get("near"), want["kind"]
+        if matches and any(w in want["named"] for w in search.get("unknown", ())):  # "mother dairy ghee" is not its milk
+            again = await self._need("inventory", "search_products", {"query": original, "limit": 10}) if original != item.say else {"matches": []}
+            if again["matches"] and not again.get("unknown"):  # as heard, it is our product with one wrong sound
+                matches = again["matches"]
+            else:
+                kind, matches = kind or matches[0]["category"], []
+        elif want["absent"] and want["only_absent"]:  # "chocolate" is not a chocolate biscuit
+            matches, near = [], None
+        elif not matches and original != item.say:  # the parser's spelling is unknown: search what was really heard
+            again = await self._need("inventory", "search_products", {"query": original, "limit": 10})
+            near = again.get("near") or near
+            if not any(w in want["named"] for w in again.get("unknown", ())):
+                matches = again["matches"]
+        if not matches and want["say"] and want["say"] != item.say:  # "sasta sabun"
+            again = await self._need("inventory", "search_products", {"query": want["say"], "limit": 10})
+            matches = [] if any(w in want["named"] for w in again.get("unknown", ())) else again["matches"]
         best = [m for m in matches if m["score"] == matches[0]["score"]] if matches else []  # a tie = a generic word
 
         if item.action != "add" or (on_bill and not item.ref):  # first look at what is already on the bill
@@ -1066,6 +1282,17 @@ class StoreEngine:
                     return {"product_id": here[-1], "named": len(best) == 1 and best[0]["product_id"] == here[-1]}
             if item.action == "remove":
                 return {"product_id": None}
+
+        if want["brand_known"] and kind:  # "amul biscuit" sounds like "kaju biscuit", but nobody misheard it
+            near = None
+        if not best and not (near and not want["absent"]):
+            sure = want["absent"] and not (want["kind"] and want["kind_last"])  # "surf excel sabun" is about soap
+            if not sure and kind and want["brand"]:
+                return {"product_id": None, "brand": {"heard": want["brand"], "kind": kind}}
+            hit = want["absent"] or want["close"]
+            if hit or not (item.ref == "last_time" and last.get("found")):
+                sort, name, heard = hit or ("unknown", "", Heard(want["say"] or item.say, want["hindi"] or original))
+                return {"product_id": None, "absent": {"sort": sort, "name": name, "heard": heard}}
 
         pick, out = None, {}
         if item.ref == "last_time" and len(best) != 1:  # one clear match = they named the product
@@ -1095,6 +1322,56 @@ class StoreEngine:
         old = {**self._product(pick["product_id"], pick["name"]), "product_id": pick["product_id"]}
         return {"product_id": alternatives[0]["product_id"], "name": alternatives[0]["name"], "price": alternatives[0]["price"],
                 "instead_of": old}
+
+    def _read(self, say: str, original: str) -> dict:
+        """What the words of an item say besides a product's name. `named` = the words that name something, without "accha",
+        "chhota", "bachchon ke liye"; `brand` = those next to a general word ("monaco" in "monaco biscuit")."""
+        words, heard = say.split(), original.split()
+        if len(heard) != len(words):
+            heard = words
+        ours = self._vocabulary()
+
+        def plain(x: str) -> bool:
+            small = x in ORDINARY or x in NOISE or x in listening.DOING or x in listening.DOING_ROMAN
+            return x in DESCRIBING or small and x not in ours  # "aata" is both "comes" and flour
+
+        named = [i for i, (w, h) in enumerate(zip(words, heard)) if not plain(w) and not plain(norm(h))]
+        absent = find_absent(words, heard)
+        kind = last_kind(words, heard)
+        if absent and kind and kind[0] >= absent[0] and kind[1] <= absent[1]:
+            kind = None  # the "sabun" of "bartan sabun"
+        if absent and not (set(range(absent[0], absent[1])) & set(named)) and absent[2][0] != "private" and len(named) > 0:
+            absent = None
+        keep = sorted({*named, *(range(absent[0], absent[1]) if absent else ()), *(range(kind[0], kind[1]) if kind else ())})
+        pair = lambda at: (" ".join(words[i] for i in at), " ".join(heard[i] for i in at))  # noqa: E731
+
+        def known(i: int) -> bool:  # the shop has this word on something else: "amul biscuit", "atta noodles"
+            return words[i] in ours or norm(heard[i]) in ours or find_absent([words[i]], [heard[i]]) is not None
+
+        brand, rest = None, [i for i in named if not kind or not kind[0] <= i < kind[1]]
+        brand_known = any(known(i) for i in rest)
+        if rest:
+            roman, hindi = pair(keep if brand_known else rest)
+            brand = Heard(roman[:1].upper() + roman[1:], hindi)
+
+        def entry(hit):
+            """(sort, name to save, how to say it). In captions a Devanagari word gets its usual Roman spelling."""
+            at, to, (sort, name, hindi) = hit
+            spelled = (find_absent(words[at:to], words[at:to]) or (0, 0))[:2] == (0, to - at)
+            roman = [*(words[i] for i in keep if i < at), " ".join(words[at:to]) if spelled else name, *(words[i] for i in keep if i >= to)]
+            typed = norm(" ".join(heard[at:to])) if any(c > "\u08ff" for c in "".join(heard[at:to])) and not any("a" <= c <= "z" for c in "".join(heard[at:to])) else hindi
+            return sort, name, Heard(" ".join(roman), " ".join([*(heard[i] for i in keep if i < at), typed, *(heard[i] for i in keep if i >= to)]))
+
+        close = None if absent or kind else find_absent(words, heard, close=True)
+        return {"say": pair(keep)[0], "hindi": pair(keep)[1], "named": {words[i] for i in named} | {norm(heard[i]) for i in named},
+                "kind": kind[2] if kind else None, "kind_last": bool(kind) and (not absent or kind[1] > absent[0]), "brand": brand, "brand_known": brand_known,
+                "absent": entry(absent) if absent else None, "only_absent": bool(absent) and set(named) <= set(range(absent[0], absent[1])),
+                "close": entry(close) if close else None}
+
+    def _vocabulary(self) -> set[str]:
+        """Every word in the names of our products and in the general words."""
+        return {w for p in self.products.values() for n in (p["name"], p.get("spoken_hi")) for w in norm(n).split()} | {
+            w for words in KINDS.values() for w in norm(words).split()}
 
     def _choose(self, s: CounterSession, tied: list[dict], item: Item) -> dict:
         """Among products that fit the words equally well ("doodh"): the one this customer buys most often, even if it is
@@ -1248,10 +1525,12 @@ class StoreEngine:
                 if bill_id != 0 and (not s.bill or s.bill["bill_id"] != bill_id):  # an old page: just show it the current bill
                     emit(Show("bill_updated", {"bill": self.view(s)}))
                     return
+                offer = s.offer
+                s.noes = 0
                 s.last_turn = None  # the customer saw the bill and changed it: nothing to redo
                 s.offer, s.question, s.last_say = [], None, None  # the next "haan" is about the bill again
                 try:
-                    await work(emit)
+                    await work(emit, offer)
                 except ToolFailed:
                     emit(Show("bill_updated", {"bill": self.view(s)}))
                     emit(compose(s.language, [], "error"))
@@ -1265,13 +1544,19 @@ class StoreEngine:
     async def set_qty(self, session: CounterSession, bill_id: int, product_id: int, qty: int, copy: bool = False) -> list[Event]:
         """Returns the events to show; a Say only if stock limited the quantity or the change failed.
         A product that is not on the bill is added. bill_id 0 = the bill that is open now, or a new one: a tap on the shelf."""
-        async def work(emit):
+        async def work(emit, offer):
             target = session.qtys()
+            asked = next((o for o in offer if o.get("choose") and o["product_id"] == product_id), {})
+            new = target if bill_id == 0 and product_id not in target and qty == 1 else None
             if product_id in self.products:
                 session.this = product_id
             if product_id in target or (product_id in self.products and qty > 0):
                 if qty > 0:
-                    target[product_id] = qty
+                    replaced = asked.get("replaces") if new is not None else None
+                    if replaced in target:  # "yeh nahi, monaco biscuit de do", and then a tap on another one
+                        del target[replaced]
+                        session.tags.pop(replaced, None)
+                    target[product_id] = asked.get("qty") or qty if new is not None else qty  # a tap is also an answer to "Kaun sa doon?"
                     session.last_product = product_id
                 else:
                     del target[product_id]
@@ -1286,7 +1571,7 @@ class StoreEngine:
         return await self.set_qty(session, bill_id, product_id, 0, copy)
 
     async def cancel_bill(self, session: CounterSession, bill_id: int, copy: bool = False) -> list[Event]:
-        async def work(emit):
+        async def work(emit, offer):
             await self._cancel(session, emit)
             session.this = None
 

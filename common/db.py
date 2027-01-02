@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS products (
     supplier_id INTEGER REFERENCES suppliers(id),
     aliases TEXT,                -- comma-separated, Roman script
     aliases_hi TEXT,             -- comma-separated, Devanagari
-    spoken_hi TEXT               -- how the agent says the product in Hindi
+    spoken_hi TEXT,              -- how the agent says the product in Hindi
+    call_name TEXT               -- what people call it, for a short list: "Good Day"
 );
 CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY,
@@ -114,15 +115,22 @@ CREATE TABLE IF NOT EXISTS missed_demand (      -- a customer asked for an out-o
     substitute_id INTEGER REFERENCES products(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
+CREATE TABLE IF NOT EXISTS requested_items (    -- a customer asked for a grocery that the shop does not keep
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,          -- lowercase, one spelling per item: "colgate"
+    customer_id INTEGER REFERENCES customers(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
 """
 
-TABLES = ["bill_effects", "missed_demand", "reorder_drafts", "purchases", "bills", "customers", "products", "suppliers"]
+TABLES = ["requested_items", "bill_effects", "missed_demand", "reorder_drafts", "purchases", "bills", "customers", "products", "suppliers"]
 
 
 ADDED_COLUMNS = [  # columns that databases made by older versions lack
     ("reorder_drafts", "status", "TEXT NOT NULL DEFAULT 'draft'"),
     ("products", "aliases_hi", "TEXT"),
     ("products", "spoken_hi", "TEXT"),
+    ("products", "call_name", "TEXT"),
     ("customers", "spoken_hi", "TEXT"),
 ]
 

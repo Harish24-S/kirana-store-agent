@@ -59,7 +59,7 @@ def test_not_this_but_that(text):
 
 def test_only_the_real_item_is_named_as_not_sold():
     bill, say = after_two_maggi("नहीं नहीं एक कोलगेट")
-    assert bill == {MAGGI: 2} and say.voice.startswith("कोलगेट हमारे यहाँ नहीं मिलता।")
+    assert bill == {MAGGI: 2} and say.voice.startswith("कोलगेट हम नहीं रखते, पर नोट कर लिया।")
 
 
 @pytest.mark.parametrize("text", ["मैगी नहीं चाहिए", "maggi nahi chahiye", "मैगी नहीं", "i don't want maggi"])

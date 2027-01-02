@@ -38,7 +38,7 @@ def outcomes():
                     what = "right" if set(lines(s)) <= wanted else "wrong"
                     await engine.cancel_bill(s, 0)
                 elif offered:
-                    what = "asked" if offered == [p["name"]] else "wrong"
+                    what = "asked" if offered == [p["name"]] or len(offered) > 1 and p["name"] in offered else "wrong"  # a choice with it in is fine
                 else:
                     what = "refused"
                 out.append((p["name"], heard, what, t.say.screen))
@@ -54,7 +54,7 @@ def test_one_wrong_sound_never_brings_another_product():
     for name, heard, what, said in found:
         if what != "right":
             print(f"  {what:8} {heard:22} ({name}) {said}")
-    assert counts["wrong"] == 0
+    assert counts["wrong"] == 0 and counts["right"] >= 118  # "रेड रेबल चाय" must not become "Red rebal nahi hai"
 
 
 # ---------- what she says and what the answer does ----------
@@ -81,7 +81,7 @@ def test_still_refused(word):
         s = await engine.open_session(0)
         return (await turn(engine, s, f"एक {word}")).say.voice
 
-    assert "हमारे यहाँ नहीं मिलता" in run(story, P.Parser(providers=[]))
+    assert "हम नहीं रखते" in run(story, P.Parser(providers=[]))
 
 
 def test_the_quantity_of_the_misheard_sentence():

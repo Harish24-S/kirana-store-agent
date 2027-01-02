@@ -126,18 +126,67 @@ class Name:
 
 @dataclass(frozen=True)
 class Names:
-    """Two or more products in a row: "Maggi, Bread aur Lux Soap"."""
+    """Products in a row: "Maggi, Bread aur Lux Soap". called=True: as people call them, "Parle-G, Good Day aur Marie Gold"."""
     products: list[dict]
+    called: bool = False
+
+    def _name(self, product: dict) -> str:
+        return self.called and product.get("call_name") or P(product).screen()
 
     def voice(self, script: str) -> str:
-        return self._join([P(p).voice(script) for p in self.products], {"deva": "और", "roman": "aur", "en": "and"}[script])
+        return self._join([P(p).voice(script) if script == "deva" else self._name(p) for p in self.products], {"deva": "और", "roman": "aur", "en": "and"}[script])
 
     def screen(self, lang: str = "hi") -> str:
-        return self._join([P(p).screen() for p in self.products], "and" if lang == "en" else "aur")
+        return self._join([self._name(p) for p in self.products], "and" if lang == "en" else "aur")
 
     @staticmethod
     def _join(names: list[str], last: str) -> str:
         return f"{', '.join(names[:-1])} {last} {names[-1]}" if len(names) > 1 else names[0]
+
+
+@dataclass(frozen=True)
+class Called:
+    """One product as people call it: "Good Day"."""
+    product: dict
+
+    def voice(self, script: str) -> str:
+        return Names([self.product], called=True).voice(script)
+
+    def screen(self) -> str:
+        return Names([self.product], called=True).screen()
+
+
+@dataclass(frozen=True)
+class Words:
+    """The customer's own words for two or more things: "Pepsi aur shampoo"."""
+    heard: list[Heard]
+
+    def voice(self, script: str) -> str:
+        return Names._join([h.voice(script) for h in self.heard], {"deva": "और", "roman": "aur", "en": "and"}[script])
+
+    def screen(self, lang: str = "hi") -> str:
+        return Names._join([h.screen() for h in self.heard], "and" if lang == "en" else "aur")
+
+
+@dataclass(frozen=True)
+class Kinds:
+    """Categories in general words: "Doodh, bread aur ande", or with "ya"."""
+    categories: list[str]
+    either: bool = False
+    NAMES = {"milk": ("दूध", "doodh", "milk"), "bread": ("ब्रेड", "bread", "bread"), "eggs": ("अंडे", "ande", "eggs"), "noodles": ("नूडल्स", "noodles", "noodles"),
+             "biscuit": ("बिस्किट", "biscuit", "biscuits"), "tea": ("चाय", "chai", "tea"), "atta": ("आटा", "atta", "atta"), "dal": ("दाल", "dal", "dal"),
+             "soap": ("साबुन", "sabun", "soap"), "snacks": ("नमकीन", "namkeen", "snacks"), "rice": ("चावल", "chawal", "rice"), "sugar": ("चीनी", "cheeni", "sugar"),
+             "oil": ("तेल", "tel", "oil")}
+    LAST = {False: ("और", "aur", "and"), True: ("या", "ya", "or")}
+
+    def _in(self, column: int) -> str:
+        return Names._join([self.NAMES[c][column] for c in self.categories], self.LAST[self.either][column])
+
+    def voice(self, script: str) -> str:
+        return self._in(("deva", "roman", "en").index(script))
+
+    def screen(self, lang: str = "hi") -> str:
+        return self._in(2 if lang == "en" else 1)
 
 
 @dataclass(frozen=True)
@@ -170,6 +219,11 @@ NOTES = {  # short clauses, joined with commas into the first sentence
     "no_stock": ("{a} खत्म है", "{a} khatam hai", "{a} is out of stock"),
     "limited": ("{a} सिर्फ {n} बचे हैं", "{a} sirf {n} bache hain", "only {n} {a} left"),
     "not_sold": ("{a} हमारे यहाँ नहीं मिलता", "{a} hamare yahan nahi milta", "we don't sell {a}"),
+    "noted": ("{a} हम नहीं रखते, पर नोट कर लिया", "{a} hum nahi rakhte, par note kar liya", "we don't keep {a}, but I've noted it"),  # only if it is saved
+    "not_kept": ("{a} हम नहीं रखते", "{a} hum nahi rakhte", "we don't keep {a}"),
+    "brand_gone": ("{a} नहीं है", "{a} nahi hai", "we don't have {a}"),
+    "this_not_kept": ("यह हम नहीं रखते", "yeh hum nahi rakhte", "we don't keep that"),
+    "none_of": ("{many} नहीं हैं", "{many} nahi hain", "we don't have {many}"),
     "no_record": ("पिछली बार का रिकॉर्ड नहीं मिला, {b} डाल दिया", "pichli baar ka record nahi mila, {b} daal diya",
                   "I have no record of last time, so I added {b}"),
     "pack": ("{a} का पैकेट {size} का है", "{a} ka packet {size} ka hai", "{a} comes in packs of {size}"),
@@ -197,6 +251,21 @@ ENDINGS = {  # the last sentence, or a whole reply of at most two
     "offer_same": ("वही दे दूँ?", "Wahi de doon?", "Shall I give you the same?"),
     "keep_it": ("{a} खत्म है। {b} रखूँ?", "{a} khatam hai. {b} rakhoon?", "{a} is out of stock. Shall I keep {b}?"),
     "which_one": ("{items} हैं। कौन सा दूँ?", "{items} hain. Kaun sa doon?", "We have {items}. Which one would you like?"),
+    # A brand we do not have. The caption has the short sentences the owner wrote; spoken it is two.
+    "other_brand": ("{a} नहीं है, पर {called} हैं। कौन सा दूँ?", "{a} nahi hai. {called} hain. Kaun sa doon?", "We don't have {a}, but we have {called}. Which one would you like?"),
+    "other_brands": ("{many} नहीं हैं, पर {called} हैं। कौन सा दूँ?", "{many} nahi hain. {called} hain. Kaun sa doon?",
+                     "We don't have {many}, but we have {called}. Which one would you like?"),
+    "brand_asked": ("{a} नहीं है। {called} हैं।", "{a} nahi hai. {called} hain.", "We don't have {a}. We have {called}."),
+    "brands_asked": ("{many} नहीं हैं। {called} हैं।", "{many} nahi hain. {called} hain.", "We don't have {many}. We have {called}."),
+    "one_brand": ("{a} नहीं है, पर {one} है, {price}। दूँ?", "{a} nahi hai. {one} hai, {price}. Doon?", "We don't have {a}, but we have {one}, {price}. Shall I add it?"),
+    "one_brands": ("{many} नहीं हैं, पर {one} है, {price}। दूँ?", "{many} nahi hain. {one} hai, {price}. Doon?",
+                   "We don't have {many}, but we have {one}, {price}. Shall I add it?"),
+    "which_called": ("{called} हैं। कौन सा दूँ?", "{called} hain. Kaun sa doon?", "We have {called}. Which one would you like?"),
+    "pick_one": ("{called} में से कौन सा दूँ?", "{called} mein se kaun sa doon?", "Which one would you like: {called}?"),  # after another sentence
+    "we_have": ("{kinds} है। क्या दूँ?", "{kinds} hai. Kya doon?", "We have {kinds}. What would you like?"),
+    "only_grocery": ("यह तो किराने की दुकान है जी! {kinds} चाहिए?", "Yeh toh kirana ki dukaan hai ji! {kinds} chahiye?", "This is just a grocery shop! Would you like {kinds}?"),
+    "not_kept_private": ("यह हम नहीं रखते।", "Yeh hum nahi rakhte.", "We don't keep that."),
+    "none_of_them": ("{many} नहीं हैं।", "{many} nahi hain.", "We don't have {many}."),
     "anything_else": ("और कुछ चाहिए?", "Aur kuch chahiye?", "Anything else?"),
     "confirmed": ("शुक्रिया, ऑर्डर पक्का हो गया। कुल {total} हुए।", "Shukriya, order pakka ho gaya. Kul {total} hue.",
                   "Thank you, your order is confirmed. The total is {total}."),
@@ -241,9 +310,13 @@ def _voice_script() -> str:
 
 def _fill(template: tuple[str, str, str], column: int, values: dict, speak: str | None) -> str:
     def screen(v):
-        return v.screen("en" if column == 2 else "hi") if isinstance(v, Names) else v.screen()
+        return v.screen("en" if column == 2 else "hi") if isinstance(v, (Names, Words, Kinds)) else v.screen()
 
     return template[column].format(**{k: v.voice(speak) if speak else screen(v) for k, v in values.items()})
+
+
+def _capitals(text: str) -> str:
+    return re.sub(r"(^|[.!?] )([a-z])", lambda m: m[1] + m[2].upper(), text)
 
 
 def _join(clauses: list[str], ending: str, stop: str) -> str:
@@ -264,6 +337,6 @@ def compose(lang: str, notes: list[tuple[str, dict]], ending: tuple[str, dict] |
         voice=_join([_fill(NOTES[k], voice_col, v, script) for k, v in spoken],
                     _fill(ENDINGS[end_key], voice_col, end_values, script), "।" if script == "deva" else "."),
         screen=_join([_fill(NOTES[k], screen_col, v, None) for k, v in notes],
-                     _fill(ENDINGS[end_key], screen_col, end_values, None), "."),
+                     _capitals(_fill(ENDINGS[end_key], screen_col, end_values, None)), "."),
         ending=end_key,
     )

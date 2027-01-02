@@ -85,11 +85,11 @@ def asked(text, who=ROHAN, first=None):
     ("मैगी कितने की है", "हाँ, मैगी है, चौदह रुपये। कितने दूँ?", "Haan, Maggi Noodles hai, ₹14. Kitne doon?"),
     ("amul hai kya", "अमूल दूध खत्म है। मदर डेयरी दूध है, सत्ताईस रुपये, दूँ?",
      "Amul Taaza Milk khatam hai. Mother Dairy Toned Milk hai, ₹27. Doon?"),
-    ("colgate hai?", "कोलगेट हमारे यहाँ नहीं मिलता। और कुछ चाहिए?", "Colgate hamare yahan nahi milta. Aur kuch chahiye?"),
-    ("कोलगेट है?", "कोलगेट हमारे यहाँ नहीं मिलता। और कुछ चाहिए?", "Colgate hamare yahan nahi milta. Aur kuch chahiye?"),
-    ("pepsi milega?", "पेप्सी हमारे यहाँ नहीं मिलता। और कुछ चाहिए?", "Pepsi hamare yahan nahi milta. Aur kuch chahiye?"),
-    ("maggi aur colgate hai kya", "मैगी है, चौदह रुपये, कोलगेट हमारे यहाँ नहीं मिलता। दूँ?",
-     "Maggi Noodles hai, ₹14, colgate hamare yahan nahi milta. Doon?"),
+    ("colgate hai?", "कोलगेट हम नहीं रखते, पर नोट कर लिया। और कुछ चाहिए?", "Colgate hum nahi rakhte, par note kar liya. Aur kuch chahiye?"),
+    ("कोलगेट है?", "कोलगेट हम नहीं रखते, पर नोट कर लिया। और कुछ चाहिए?", "Colgate hum nahi rakhte, par note kar liya. Aur kuch chahiye?"),
+    ("pepsi milega?", "पेप्सी हम नहीं रखते, पर नोट कर लिया। और कुछ चाहिए?", "Pepsi hum nahi rakhte, par note kar liya. Aur kuch chahiye?"),
+    ("maggi aur colgate hai kya", "मैगी है, चौदह रुपये, कोलगेट हम नहीं रखते, पर नोट कर लिया। दूँ?",
+     "Maggi Noodles hai, ₹14, colgate hum nahi rakhte, par note kar liya. Doon?"),
 ])
 def test_replies_in_hindi(text, voice, screen):
     t = asked(text)
@@ -97,7 +97,7 @@ def test_replies_in_hindi(text, voice, screen):
 
 
 @pytest.mark.parametrize("text,screen", [
-    ("do you have colgate", "We don't sell colgate. Anything else?"),
+    ("do you have colgate", "We don't keep colgate, but I've noted it. Anything else?"),
     ("how much is the bread", "Yes, we have Modern White Bread, ₹40. How many would you like?"),
     ("do you have amul", "Amul Taaza Milk is out of stock. We have Mother Dairy Toned Milk, ₹27, shall I add it?"),
 ])

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from agent.parser import (ALL_ITEM_WORDS, ASKING, CHATTER, CONFIRM, DECLINE, GIVE, HAI, HOW_MUCH, NOISE, NOT, ORDINARY, PAV, REMOVE, SET, SHOW_ME,
                           THIS_ONE, TOTAL, UNITS, WAIT, WILL_GET, WITH_THIS, Turn, _has, _left, _number, _phrases, _take, _tokens, _words,
                           quick_parse, romanise, rule_parse, spoken_word)
+from agent.shop_words import ABSENT, find_absent
 
 # With one of these even something that is not sold here gets an answer
 ORDER_WORDS = [*WILL_GET, *_phrases(
@@ -57,7 +58,7 @@ def judge(text: str, bill_items: list[str] = ()) -> bool | Look:
         quiet = _has(tokens, WAIT)
         return _has(tokens, TOTAL) or not quiet and (_has(tokens, DECLINE) or _has(tokens, CONFIRM))
     turn = turn or rule_parse(text, bill_items)
-    if turn.intent in ("confirm", "cancel", "done", "repeat", "greeting", "discount", "pay", "recall", "price", "store"):
+    if turn.intent in ("confirm", "cancel", "done", "repeat", "greeting", "discount", "pay", "recall", "price", "store", "list", "need"):
         return True
     if _has(tokens, TOTAL) and len(_content(tokens)) <= 1:
         return True
@@ -76,15 +77,18 @@ def _look(text: str, tokens: list[str], turn: Turn) -> bool | Look:
     words = _content(tokens)
     if not words or _has(tokens, SOMETHING_ELSE):  # "nahi rehne do", "nahi nahi teen", "kuch aur chahiye"
         return True
-    things = [w for w in words if w not in ORDINARY and w not in DOING]
+    absent = find_absent([romanise(w) for w in words], words)
+    phrase = set(words[absent[0] : absent[1]]) if absent and absent[1] - absent[0] > 1 else set()  # the "drink" of "cold drink" is nothing anybody does
+    things = [w for w in words if w in phrase or w not in ORDINARY and w not in DOING]
     names = [n for i in turn.items if i.say and not any(w in DOING_ROMAN for w in i.say.split()) for n in (i.say, spoken_word(i.say, text))]
     if not names and not things:
         return False
     ordered = _has(tokens, ORDER_WORDS)
     counted = any(_number(w) is not None for w in _take(tokens, [*GIVE, *SET, *REMOVE])[0] if w not in ("a", "an"))
     signal = ordered or counted or any(_has(tokens, p) for p in (GIVE, SET, REMOVE, HOW_MUCH, ASKING, SHOW_ME)) or any(w in NOT for w in tokens)
-    story = any(w in DOING for w in words)  # somebody does something
-    grocery = bool(things) and all(romanise(w) in ALL_ITEM_WORDS for w in things)  # "do pepsi", "pepsi dikhao"
+    story = any(w in DOING and w not in phrase for w in words)  # somebody does something
+    grocery = bool(things) and all(
+        romanise(w) in ALL_ITEM_WORDS or w in phrase or ABSENT.get((w,), " ")[0] == "grocery" for w in things)  # "do pepsi", "pepsi dikhao"
     nameable = 1 <= len(things) <= 3 and not story
     return Look(list(dict.fromkeys([*names, *things])), [] if story else names, if_sold=signal or not story,
                 if_not_sold=nameable and (ordered or grocery and (signal or tokens[-1] in HAI)))

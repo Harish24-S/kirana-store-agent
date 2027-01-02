@@ -3,6 +3,7 @@
 Run (stdio):   uv run python servers/inventory_server.py
 Inspect:       uv run mcp dev servers/inventory_server.py
 """
+import re
 import sys
 from pathlib import Path
 from typing_extensions import TypedDict
@@ -19,6 +20,7 @@ mcp = FastMCP("inventory")
 
 NEAR_SCORE = 80  # from here on a word that matches nothing may be a product's name, misheard
 NOT_A_NAME = {"good", "गुड"}  # alone it is jaggery (गुड़), not Good Day
+LATIN = re.compile("[a-z]")
 MIN_SCORE = 65  # two of three words known is enough, one of two is not
 
 
@@ -45,6 +47,15 @@ def _score(q: str, fields: list[str]) -> float:
                sum(max(closeness(w, v) for v in vocab) for w in words) / len(words))
 
 
+def _extra(q: str, fields: list[str]) -> list[str]:
+    """The words of a query that this product does not have: "ghee" in "mother dairy ghee"."""
+    if any(closeness(q, f) for f in fields if len(f.split()) >= len(q.split())):  # "gud day" is all of "good day"
+        return []
+    vocab = {w for f in fields for w in f.split()} | set(fields)
+    sounds = {sound(w) for w in vocab}
+    return [w for w in q.split() if not any(closeness(w, v) for v in vocab) and not (len(sound(w)) >= 4 and sound(w) in sounds)]
+
+
 def _sound_score(q: str, fields: list[str]) -> float:
     """The same average over the words, but for words that only sound alike ("mahagee" = maggi). Used when nothing is spelled
     alike. Keys under 4 letters are too short to tell words apart (mug, dal)."""
@@ -57,7 +68,7 @@ def _sound_score(q: str, fields: list[str]) -> float:
 def _near(q: str, products: list[dict]) -> list[dict]:
     """The products whose Hindi name is closest to words that nothing matched ("नैगी" -> Maggi), or []. Only to ask about.
     One similar sound in a short name costs 25 points, as much as नमक is from नमकीन, so that is looked at by itself."""
-    if len(q.replace(" ", "")) < 3:
+    if len(q.replace(" ", "")) < 3 or LATIN.search(q):  # "monaco बिस्किट": half of it would not be compared
         return []
     heard = sound_hi(q)
 
@@ -96,6 +107,7 @@ def search_products(query: str, limit: int = 3) -> dict:
     below 80 = weak guess (ask the customer to confirm). Empty matches = not sold here, or misheard: then
     "near" lists the products whose Hindi name is closest to the words (in the same shape). Ask about those
     ("Maggi chahiye?"), never add them without a yes. Empty or missing "near" = not sold here.
+    "unknown" = words of the query that the best match does not have ("ghee" in "mother dairy ghee"): probably another product.
     """
     q = norm(query)
     if not q or q in NOT_A_NAME:
@@ -107,12 +119,19 @@ def search_products(query: str, limit: int = 3) -> dict:
 
     if not scored:
         scored = [(s, p) for p in products if (s := _sound_score(q, _fields(p))) >= MIN_SCORE]
-    if not scored and (heard := sound_hi(q)):  # Hindi script with an unusual spelling: compare how it sounds
+    whole = False
+    if not scored and not LATIN.search(q) and (heard := sound_hi(q)):  # Hindi script with an unusual spelling: compare how it sounds
+        whole = True  # the whole name sounds alike, so no word of it is unknown
         scored = [(90.0, p) for p in products if any(sounds_like(heard, sound_hi(a)) for a in (p["aliases_hi"] or "").split(","))]
 
     # Best score first; among ties, prefer items that are in stock.
     scored.sort(key=lambda sp: (sp[0], sp[1]["stock"] > 0, sp[1]["stock"]), reverse=True)
     out = {"query": query, "matches": [_card(p, s) for s, p in scored[: max(1, limit)]]}
+    if scored and not whole and not LATIN.search(q):  # "रेड रेबल चाय" is our Red Label with one sound heard wrong, not another brand
+        heard, names = sound_hi(q), (scored[0][1]["aliases_hi"] or "").split(",") + [scored[0][1]["spoken_hi"] or ""]
+        whole = any(heard == sound_hi(a) or one_slip(heard, sound_hi(a)) for a in names if a.strip())
+    if scored and not whole and (extra := _extra(q, _fields(scored[0][1]))):
+        out["unknown"] = extra
     return out if scored else out | {"near": _near(q, products)[: max(1, limit)]}
 
 
@@ -177,10 +196,10 @@ def get_top_seller(category: str) -> dict:
 @mcp.tool()
 def list_products() -> dict:
     """Names of every product, for speaking and display. No prices or stock: read those fresh when needed.
-    Returns {"products": [{product_id, name, category, spoken_hi}]}.
+    call_name is what people call it, for a short list. Returns {"products": [{product_id, name, category, spoken_hi, call_name}]}.
     """
     with get_conn() as conn:
-        return {"products": conn.execute("SELECT id AS product_id, name, category, spoken_hi FROM products ORDER BY id").fetchall()}
+        return {"products": conn.execute("SELECT id AS product_id, name, category, spoken_hi, call_name FROM products ORDER BY id").fetchall()}
 
 
 @mcp.tool()
@@ -190,6 +209,22 @@ def list_catalog() -> dict:
     """
     with get_conn() as conn:
         return {"products": conn.execute("SELECT id AS product_id, name, category, price, stock FROM products ORDER BY id").fetchall()}
+
+
+@mcp.tool()
+def note_request(name: str, customer_id: int | None = None) -> dict:
+    """Write down a grocery that a customer asked for and the shop does not keep, so the owner can decide to stock it.
+    name = one spelling per item ("colgate"). Every call adds a row, so call it once per item and visit.
+    Not for medicine, tobacco or alcohol. Returns {"ok": true, "name"} or {"ok": false, "error"}.
+    """
+    name = norm(name)
+    if not name or len(name) > 60:
+        return {"ok": False, "error": "name must have 1 to 60 characters"}
+    with get_conn() as conn:
+        if customer_id is not None and not conn.execute("SELECT 1 FROM customers WHERE id = ?", (customer_id,)).fetchone():
+            return {"ok": False, "error": f"customer_id {customer_id} not found"}
+        conn.execute("INSERT INTO requested_items (name, customer_id) VALUES (?, ?)", (name, customer_id))
+    return {"ok": True, "name": name}
 
 
 @mcp.tool()
