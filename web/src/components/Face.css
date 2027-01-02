@@ -5,11 +5,12 @@
 .talk.with-face + .composer { box-shadow: 0 -4px var(--brinjal-up); }
 .talk.with-face.done + .composer { box-shadow: 0 -4px color-mix(in srgb, white 14%, var(--leaf-dark)); }
 .talk.with-face .lines { width: calc(100% - min(260px, 40% - 32px)); padding-right: 0; }
-.talk.with-face .reply { font-size: 34px; }
-.talk.with-face .reply.long { font-size: 28px; }
-.talk.with-face .reply.short { font-size: 42px; }
+/* Less room, smaller words. The long selector goes over polish.css, which is loaded last */
+.counter .stage > .talk.with-face .reply { font-size: 34px; }
+.counter .stage > .talk.with-face .reply.long { font-size: 28px; }
+.counter .stage > .talk.with-face .reply.short { font-size: 42px; }
 @media (max-height: 800px) and (min-width: 901px) {
-  .talk.with-face .reply { font-size: 30px; }
-  .talk.with-face .reply.long { font-size: 24px; }
-  .talk.with-face .reply.short { font-size: 36px; }
+  .counter .stage > .talk.with-face .reply { font-size: 30px; }
+  .counter .stage > .talk.with-face .reply.long { font-size: 24px; }
+  .counter .stage > .talk.with-face .reply.short { font-size: 36px; }
 }

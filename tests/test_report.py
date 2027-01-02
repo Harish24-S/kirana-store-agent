@@ -74,8 +74,8 @@ def test_sales_follow_the_old_dashboard():
     s = sales_summary()
     with get_conn() as conn:
         days, week, cats, inv = report.daily_sales(conn), report.top_products(conn), report.sales_by_category(conn), report.inventory(conn)
-    assert s["total"] == q("SELECT COALESCE(SUM(total), 0) AS n FROM bills WHERE status = 'confirmed' AND date(created_at) = ? AND time(created_at) <= '12:00:00'", today)[0]["n"]
-    assert len(days) == 14 and days[-1] == {"date": today, "total": s["total"]} or datetime.now() > NOON
+    assert s["total"] == q("SELECT COALESCE(SUM(total), 0) AS n FROM bills WHERE status = 'confirmed' AND date(created_at) = ?", today)[0]["n"]
+    assert len(days) == 14 and days[-1] == {"date": today, "total": s["total"]}
     assert sum(d["total"] for d in days) == q("SELECT SUM(total) AS n FROM bills WHERE date(created_at) > date(?, '-14 days')", today)[0]["n"]
     top = q("SELECT product_id, SUM(qty) AS qty FROM purchases WHERE date(purchased_at) > date(?, '-7 days') GROUP BY product_id ORDER BY qty DESC LIMIT 5", today)
     assert [p["qty"] for p in week] == [t["qty"] for t in top]

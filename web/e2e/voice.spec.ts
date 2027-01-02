@@ -225,6 +225,26 @@ for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768]]) {
   });
 }
 
+for (const [width, height] of [[1440, 900], [1280, 720]]) {
+  test(`beside her face nothing she says is cut off after confirming, at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockVoice(page, { face: "drawn", session: recorded.newcomer.session });
+    await callStarts(page, "New customer");
+    await plays(page, recorded.newcomer.order);
+    await tell(page, "agentStarted");
+    await expect(page.locator(".with-face")).toHaveCount(1);
+    await plays(page, recorded.newcomer.confirm); // the panel is at its lowest while the name is asked
+    await expect(page.getByLabel("Naam bata dijiye")).toBeVisible();
+    for (const text of ["Shukriya, order pakka ho gaya. Kul ₹85 hue.", LONG]) {
+      await tell(page, "command", "caption", { who: "agent", text });
+      await expect(page.locator(".talk .reply")).toHaveText(text);
+      const [talk, first] = await page.evaluate(() => [".talk", ".talk .lines > :first-child"].map((q) => document.querySelector(q)!.getBoundingClientRect().top));
+      expect(first).toBeGreaterThanOrEqual(talk);
+    }
+    await page.screenshot({ path: `e2e/shots/${width}-vd-face-name.png` });
+  });
+}
+
 test("her face is built on the first screen, shown in the call and gone after it", async ({ page }) => {
   await mockVoice(page, { face: "drawn" });
   await page.goto("/");
